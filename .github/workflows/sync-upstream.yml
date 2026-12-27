@@ -40,7 +40,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/sync-upstream.yml/enable"
 
-      - uses: actions/checkout@v7
+      # Pinned to a commit: upstream's own CI audits workflows with zizmor, which
+      # flags a tag or branch reference here (unpinned-uses) and fails the build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
