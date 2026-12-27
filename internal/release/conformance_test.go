@@ -37,7 +37,7 @@ type schemaRule struct {
 
 var schemaRules = []schemaRule{
 	{
-		name: "the bytes UTF-8, and no escape that is half a surrogate pair", refused: regexp.MustCompile(`jsontext: invalid (UTF-8|surrogate pair)`),
+		name: "the bytes UTF-8, and no escape that is half a surrogate pair", refused: regexp.MustCompile(`not JSON in UTF-8`),
 		accepted: [][2]string{{`"notice":"a`, "\"notice\":\"\uFFFD翼a"}},
 		broken:   [][2]string{{`"notice":"a`, "\"notice\":\"\xffa"}, {`"notice":"a`, "\"notice\":\"\xed\xa0\x80a"}, {`"notice":"a`, `"notice":"\ud800a`}},
 	},

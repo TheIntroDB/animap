@@ -123,31 +123,26 @@ func (c *capReader) Read(p []byte) (int, error) {
 	return n, c.note(err)
 }
 
+// note records err unless it is io.EOF itself: jsontext takes only that for
+// the end, and an error that wraps it for a failed read.
 func (c *capReader) note(err error) error {
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil && err != io.EOF { //nolint:errorlint // see above
 		c.readErr = err
 	}
 	return err
 }
 
 // errRepeated is a name that repeats another of its object, by foldKey.
-var errRepeated = errors.New("is repeated")
+var errRepeated = errors.New("a member name is repeated")
 
-// repeated turns jsontext's refusal of an exact repeat, which prints the
-// whole name, into errRepeated on its first 64 bytes, and returns every
-// other error as it is.
-func repeated(err error) error {
-	if se, ok := errors.AsType[*jsontext.SyntacticError](err); ok && errors.Is(err, jsontext.ErrDuplicateName) {
-		return fmt.Errorf("%.64q %w", se.JSONPointer.LastToken(), errRepeated)
-	}
-	return err
-}
-
-// reader reads JSON under jsontext's defaults: UTF-8 alone, no name twice in
-// one object, and a stream that ends too early as io.ErrUnexpectedEOF.
+// reader reads JSON of UTF-8 alone, a stream that ends too early as
+// io.ErrUnexpectedEOF. It leaves repeated names to skip and members, which
+// refuse them by foldKey.
 type reader struct{ *jsontext.Decoder }
 
-func newReader(r io.Reader) reader { return reader{jsontext.NewDecoder(r)} }
+func newReader(r io.Reader) reader {
+	return reader{jsontext.NewDecoder(r, jsontext.AllowDuplicateNames(true))}
+}
 
 // open reads the start of an object or an array, or a null as false.
 func (r reader) open(kind jsontext.Kind) (bool, error) {
@@ -170,6 +165,16 @@ func (r reader) more() bool {
 	return kind != '}' && kind != ']'
 }
 
+// pending is the error the next read fails with, nil when a token follows.
+// It invalidates the value read last.
+func (r reader) pending() error {
+	if r.PeekKind() != jsontext.KindInvalid {
+		return nil
+	}
+	_, err := r.ReadToken()
+	return err
+}
+
 func (r reader) key() (string, error) {
 	tok, err := r.ReadToken()
 	if err != nil {
@@ -188,7 +193,7 @@ func (r reader) end() error {
 	switch _, err := r.ReadToken(); {
 	case err == nil:
 		return errors.New("trailing data after the value")
-	case !errors.Is(err, io.EOF):
+	case err != io.EOF: //nolint:errorlint // capReader.note says why
 		return err
 	}
 	return nil
@@ -212,10 +217,9 @@ func (r reader) skip() error {
 		case '"':
 			// The stack counts names and values, so a name makes it odd.
 			if _, n := r.StackIndex(r.StackDepth()); len(open) > 0 && open[len(open)-1] != nil && n%2 == 1 {
-				key := tok.String()
-				f := foldKey(key)
+				f := foldKey(tok.String())
 				if open[len(open)-1][f] {
-					return fmt.Errorf("%.64q %w", key, errRepeated)
+					return errRepeated
 				}
 				open[len(open)-1][f] = true
 			}
@@ -257,23 +261,27 @@ type decoder struct {
 
 // stream classifies a failure of the document stream: past the byte cap;
 // a failed read, or a stream that ended mid-document, which stays plain;
-// else malformed JSON or not UTF-8.
+// else malformed JSON or not UTF-8. It words jsontext's errors itself, since
+// their text quotes the document.
 func (d *decoder) stream(what string, err error) error {
 	switch {
 	case d.cr.over || errors.Is(err, errOverCap):
 		return fmt.Errorf("%w: document over %d bytes", ErrTooLarge, d.lim.MaxDocumentBytes)
 	case d.cr.readErr != nil:
-		return fmt.Errorf("mapread: %s: %w", what, err)
+		return fmt.Errorf("mapread: %s: %w", what, d.cr.readErr)
 	case errors.Is(err, io.ErrUnexpectedEOF):
-		return fmt.Errorf("mapread: %s: document truncated: %w", what, err)
+		return fmt.Errorf("mapread: %s: document truncated: %w", what, io.ErrUnexpectedEOF)
 	}
-	return fmt.Errorf("%w: %s: %w", ErrNotDocument, what, repeated(err))
+	if bad, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+		return fmt.Errorf("%w: %s: not JSON in UTF-8 at byte %d", ErrNotDocument, what, bad.ByteOffset)
+	}
+	return fmt.Errorf("%w: %s: %w", ErrNotDocument, what, err)
 }
 
 // value classifies a failure inside the value what: a repeated name is a
 // broken rule of the format, everything else the stream's.
 func (d *decoder) value(what string, err error) error {
-	if err = repeated(err); errors.Is(err, errRepeated) {
+	if errors.Is(err, errRepeated) {
 		return fmt.Errorf("%w: %s: %w", ErrInvalid, what, err)
 	}
 	return d.stream(what, err)
@@ -345,7 +353,7 @@ func (d *decoder) members(doc *Document) error {
 		}
 		f := foldKey(key)
 		if keys[f] {
-			return fmt.Errorf("%w: %.64q is repeated", ErrNotDocument, key)
+			return fmt.Errorf("%w: %w", ErrNotDocument, errRepeated)
 		}
 		keys[f] = true
 		i := indexOf(list, key)
@@ -373,7 +381,7 @@ func (d *decoder) unknown(key string) error {
 		return fmt.Errorf("%w: %w", ErrInvalid, reserved(key))
 	}
 	if err := d.dec.skip(); err != nil {
-		return d.value(key, err)
+		return d.value("an unknown member", err)
 	}
 	return nil
 }
@@ -417,7 +425,7 @@ func indexOf(list []string, s string) int {
 
 // close reads the document's closing brace. A caller runs it before
 // judging the members it read, so a cut or failed stream is reported as
-// such whatever More answered there.
+// such whatever more answered there.
 func (d *decoder) close() error {
 	if err := d.dec.closing(); err != nil {
 		return d.stream("document end", err)
@@ -438,16 +446,19 @@ func (d *decoder) version(doc *Document) error {
 		return d.stream("document key", err)
 	}
 	if key != "version" {
-		return fmt.Errorf("%w: the first member is %.64q, not version", ErrNotDocument, key)
+		return fmt.Errorf("%w: the first member is not version", ErrNotDocument)
 	}
 	raw, err := d.dec.ReadValue()
 	if err != nil {
 		return d.stream("version", err)
 	}
-	v, null, err := intOf(raw)
+	v, null, bad := intOf(raw)
+	if err := d.dec.pending(); err != nil {
+		return d.stream("version", err)
+	}
 	switch {
-	case err != nil:
-		return fmt.Errorf("%w: version: %w", ErrNotDocument, err)
+	case bad != nil:
+		return fmt.Errorf("%w: version: %w", ErrNotDocument, bad)
 	case null:
 		return fmt.Errorf("%w: version is null", ErrNotDocument)
 	case !slices.Contains(versions[:], v):
@@ -518,6 +529,9 @@ func table[T any](d *decoder, name string, row func(*walker, *T) error) ([]T, er
 	out := []T{}
 	for i := 0; d.dec.more(); i++ {
 		if i == d.lim.MaxRows {
+			if err := d.dec.pending(); err != nil {
+				return nil, d.stream(name, err)
+			}
 			return nil, fmt.Errorf("%w: %s has more than %d rows", ErrTooLarge, name, d.lim.MaxRows)
 		}
 		where := fmt.Sprintf("%s[%d]", name, i)
@@ -625,13 +639,13 @@ func intOf(raw jsontext.Value) (v int, null bool, err error) {
 	case s == "null":
 		return 0, true, nil
 	case s == "" || s[0] != '-' && (s[0] < '0' || s[0] > '9'):
-		return 0, false, fmt.Errorf("%.32s is not an integer", s)
+		return 0, false, errors.New("not an integer")
 	case strings.ContainsAny(s, ".eE"):
-		return 0, false, fmt.Errorf("%.32s is not written as an integer", s)
+		return 0, false, errors.New("not written as an integer")
 	}
 	n, err := strconv.ParseInt(s, 10, strconv.IntSize)
 	if err != nil {
-		return 0, false, fmt.Errorf("%.32s is outside this platform's int", s)
+		return 0, false, errors.New("outside this platform's int")
 	}
 	return int(n), false, nil
 }
@@ -691,7 +705,7 @@ func (w *walker) instant(what string, dst *string) error {
 		return err
 	}
 	if !utcInstant(*dst) {
-		return fmt.Errorf("%s %.64q is not an RFC 3339 time in UTC", what, *dst)
+		return fmt.Errorf("%s is not an RFC 3339 time in UTC", what)
 	}
 	return nil
 }
@@ -731,7 +745,7 @@ func (w *walker) kind(what string, dst *Kind) error {
 		return err
 	}
 	if Kind(s).order() < 0 {
-		return fmt.Errorf("%s %.32q is not a kind", what, s)
+		return fmt.Errorf("%s is not a kind", what)
 	}
 	*dst = Kind(s)
 	return nil
@@ -742,7 +756,7 @@ func (w *walker) typ(what string, dst *string) error {
 		return err
 	}
 	if *dst == "" || !ValidType(*dst) {
-		return fmt.Errorf("%s %.32q is not a type", what, *dst)
+		return fmt.Errorf("%s is not a type", what)
 	}
 	return nil
 }
@@ -1197,7 +1211,7 @@ func (w *walker) source(key string, s *Sources) (bool, error) {
 	case keyAniDB:
 		err := w.fields("sources.anidb", map[string]*string{"titles_dump": &s.AniDB.TitlesDump})
 		if _, perr := time.Parse(time.DateOnly, s.AniDB.TitlesDump); err == nil && perr != nil {
-			err = fmt.Errorf("sources.anidb.titles_dump %.64q is not a yyyy-mm-dd date", s.AniDB.TitlesDump)
+			err = errors.New("sources.anidb.titles_dump is not a yyyy-mm-dd date")
 		}
 		return true, err
 	}
@@ -1216,7 +1230,7 @@ func (w *walker) attribution(a *Attribution) error {
 	case err != nil:
 		return err
 	case a.License != "ODbL-1.0" || a.ContentsLicense != "DbCL-1.0":
-		return fmt.Errorf("attribution licenses are %.32q and %.32q, want ODbL-1.0 and DbCL-1.0", a.License, a.ContentsLicense)
+		return errors.New("attribution licenses are not ODbL-1.0 and DbCL-1.0")
 	}
 	return nil
 }

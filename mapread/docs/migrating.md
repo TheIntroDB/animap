@@ -6,7 +6,7 @@ Each section below is one change that needs an edit in your code, newest first. 
 
 `Decode` reads the file with Go's `encoding/json/jsontext`. Every file the dataset has published is read as before. A broken file now gets the same refusal however its bytes arrive, where two readings of one file could refuse it as another version and as not a document.
 
-1. Update a test or a log filter that matches the text of a `Decode` error. A failed read now says `jsontext: read error`, malformed JSON names the place in the document, such as `within "/anime/3"`, and a repeated name says `"type" is repeated`. The errors to match with `errors.Is`, and `Refusal`, are the same.
+1. Update a test or a log filter that matches the text of a `Decode` error. An error now names the place and never quotes the file: a repeated name says `anime[3]: a member name is repeated`, and malformed JSON says `anime[3]: not JSON in UTF-8 at byte 412`. The errors to match with `errors.Is`, and `Refusal`, are the same.
 2. Expect `ErrInvalid` for a file that repeats a name inside a member this version does not know, and `ErrNotDocument` for one with half a surrogate pair in an escape, such as `\ud800`. Both were read before.
 
 `github.com/cplieger/go/jsonx` is no longer a dependency.
