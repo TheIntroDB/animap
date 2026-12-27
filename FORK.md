@@ -38,6 +38,23 @@ forward verbatim, with a line naming the upstream release they came from.
 
 Anything that consumes this fork must keep the notice with the data.
 
+## The checks in this fork
+
+Upstream's `ci.yaml` is **disabled here** (Settings → Actions → CI → Disable, a repo
+setting rather than an edit, because the file says `DO NOT EDIT` and is re-synced).
+Its `repo` job refuses any owner but `cplieger` and `escarcelle` — literally
+`GITHUB_REPOSITORY names 'TheIntroDB', which is not one of the known owners` — so it can
+never pass in a fork, and a permanently red check on the mirror is worse than no check.
+Nothing else in that file assessed this fork: the jobs after it validate upstream's own
+Go, shell and Markdown, which the merge keeps as upstream wrote it.
+
+What is left, in `workflow-audit.yml`, is the part that does assess us: actionlint and
+zizmor over the workflow files, the two tools that caught the unpinned `uses:`, the
+persisted checkout token and the single-quoted backticks in the sync workflow. Their
+versions are pinned in the file, and the release-asset verification (sha256 sidecar plus
+the digest GitHub records) inside the sync workflow is the real integrity check for the
+data.
+
 ## If the sync goes red
 
 A merge conflict means upstream changed a file this fork also touches. Nothing

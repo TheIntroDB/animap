@@ -1,0 +1,44 @@
+# Audits this fork's own workflow. Upstream's ci.yaml is disabled here because its
+# `repo` job refuses any owner but cplieger/escarcelle, so it can never pass in this
+# fork; this keeps the half of it that still means something -- a lint of the YAML and
+# a zizmor audit, both of which are how the sync workflow gets broken.
+name: Workflow audit
+
+on:
+  push:
+    paths: ['.github/workflows/**']
+  pull_request:
+    paths: ['.github/workflows/**']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  audit:
+    name: actionlint, zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint and zizmor
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          pip install -q --break-system-packages zizmor==1.33.1
+
+      - name: Lint the workflows
+        # The ignore flags match upstream's own audit: it lints with a newer actionlint
+        # than the runner labels it uses, so its publish workflow's `ubuntu-26.04` and
+        # its `cache-mode` key are expected warnings rather than defects.
+        run: |
+          "$(go env GOPATH)/bin/actionlint" -color \
+            -ignore 'label "ubuntu-26\.04(-arm)?" is unknown' \
+            -ignore 'unexpected key "cache-mode" for "(workflow|job)" section'
+
+      - name: Audit the workflows
+        run: zizmor --no-online-audits .github/workflows
