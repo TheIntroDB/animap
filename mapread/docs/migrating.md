@@ -2,6 +2,14 @@
 
 Each section below is one change that needs an edit in your code, newest first. To see the steps between the version you pin and the one you move to, run `git diff mapread/<old tag>..mapread/<new tag> -- mapread/docs/migrating.md` in a clone of this repository, for example `git diff mapread/v0.3.4-dev.1..mapread/v0.4.0-dev.3 -- mapread/docs/migrating.md`.
 
+## Version 3 targets keep their season and episode
+
+In a version 3 file every `tvdb` target now has `season` and `episode`, whether or not it has `episode_ids`, as in version 2. No version 3 file has been published yet. `mapread/v0.6.0-dev.1` and `mapread/v0.7.0-dev.1` read an earlier form, in which a target with ids has neither, and refuse the published form with `ErrInvalid`.
+
+1. Move to this version before the first version 3 release, even if you already read version 3 with one of those two.
+2. Give `Refresher` a `BuildID` that changes with this update, or change the reader name you save with a refused release. `mapread.Version` is 3 before and after, so a saved refusal would otherwise still hold.
+3. Set `Season` and `Episode` beside `EpisodeIDs` wherever your code or a test builds a version 3 `Document`. `Decode` no longer fills them in, and refuses a target whose ids are at another place of the official order.
+
 ## A broken file gets one answer
 
 `Decode` reads the file with Go's `encoding/json/jsontext`. Every file the dataset has published is read as before. A broken file now gets the same refusal however its bytes arrive, where two readings of one file could refuse it as another version and as not a document.
@@ -32,7 +40,7 @@ mapread now reads format versions 2 and 3, and `Version` is 3, the newest it rea
 6. If your program skips a release it saved as refused, instead of through `Refresher`, save with the refusal the reader that judged it, at least `mapread.Version`, and try the release once more when that reader differs or was not saved. Otherwise a build on this version can keep skipping a version 3 release an earlier build refused, for as long as that release is the latest. `Refresher` already does this.
 7. Build with JSON v2 on, Go's default: `Encode` writes through `encoding/json/v2`, so a build with `GOEXPERIMENT=nojsonv2` fails.
 
-The dataset still publishes version 2. It publishes version 3 from release vYYYY.MM.DD: an app on an earlier mapread refuses that release and every later one until it updates. It can keep using a copy it already saved, if it saves one, and a new install has no data. Update before that release to avoid the gap.
+The dataset still publishes version 2. It publishes version 3 from release vYYYY.MM.DD: an app on `mapread/v0.7.0-dev.1` or earlier refuses that release and every later one until it updates. It can keep using a copy it already saved, if it saves one, and a new install has no data. Update before that release to avoid the gap.
 
 ## A refused release is told from a failed download
 

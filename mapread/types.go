@@ -207,8 +207,8 @@ type Run struct {
 
 // Target is a TVDB episode in official order as a row writes it. Series is
 // its series when that is not the row's TVDBID, 0 for the row's.
-// EpisodeIDs[i] is the TVDB episode id of Episode+i, nil when the document
-// holds none; on version 3 they are the records the TVDB table's official
+// EpisodeIDs[i] is the TVDB episode id of Episode+i, nil when the target
+// names none; on version 3 they are the records the TVDB table's official
 // order has there. Default marks a target resting only on a default.
 type Target struct {
 	Series     int   `json:"series,omitempty"`
