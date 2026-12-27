@@ -98,6 +98,10 @@ printf "$mine" '<!-- animap: checked -->' >"$STUB/comments-5.json"
 reports '[{"issue":5,"checked":25,"changed":3,"open":0}]'
 [ "$_rc" -eq 0 ] && silent && ok "an answered one opened again is left" || no "an answered one opened again is left" "exit $_rc: $_err"
 
+issue 5 open mapping '"reopened"'
+reports '[{"issue":5,"checked":25,"changed":3,"open":0}]'
+[ -f "$STUB/said-5" ] && [ -f "$STUB/closed-5" ] && ok "one opened again before its answer is answered and closed" || no "one opened again before its answer is answered and closed" "exit $_rc: $_err"
+
 issue 5 open mapping
 rm "$STUB/issue-6.json"
 reports '[{"issue":6,"checked":2,"changed":0,"open":0},{"issue":5,"checked":25,"changed":3,"open":0}]'

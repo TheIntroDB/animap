@@ -58,7 +58,7 @@ answer() {
     gh issue comment "$1" --repo "$REPO" --body-file "$WORK/comment.md" >/dev/null || return 1
     echo "reports: answered issue $1 (checked $2, changed $3)"
   fi
-  if [ "$2" -gt 0 ] && [ "$an_state" != reopened ]; then
+  if [ "$2" -gt 0 ] && { [ -z "$an_said" ] || [ "$an_state" != reopened ]; }; then
     gh issue close "$1" --repo "$REPO" --reason completed >/dev/null || return 1
   fi
 }
