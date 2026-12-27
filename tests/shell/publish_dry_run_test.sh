@@ -160,8 +160,8 @@ publish "${dry[@]}" ACCEPT_SHRINK=true ACCEPT_STALE=true REASON=x
 shrunk_export() {
   verdict comparable true '["generated_at is 9.0 days old"]' '{"entries":42000,"entries_with_parts":13000,"rows_on_tvdb":7001,"episodes_on_tvdb":1,"episodes_with_movies":2900,"anidb_episode_ids":290000,"tvdb_episode_ids":300000}'
 }
-BEFORE_PUBLISH=shrunk_export publish "${dry[@]}" ACCEPT_SHRINK=1 REASON="a duplicate source left"
-[ "$_rc" -eq 0 ] && grep -qx 'Published with a check overridden: a duplicate source left (entries fell from 42000 to 21000; rows_on_tvdb fell from 7001 to 7000; tvdb_episode_ids fell from 300000 to 142000; generated_at is 9.0 days old)' "$WORK/out" \
+BEFORE_PUBLISH=shrunk_export publish "${dry[@]}" ACCEPT_SHRINK=1 ACCEPT_STALE=1 REASON="a duplicate source left"
+[ "$_rc" -eq 0 ] && logged ' -accept-shrink -accept-stale$' && grep -qx 'Published with a check overridden: a duplicate source left (entries fell from 42000 to 21000; rows_on_tvdb fell from 7001 to 7000; tvdb_episode_ids fell from 300000 to 142000; generated_at is 9.0 days old)' "$WORK/out" \
   && ok "the notes of a release that shrank give the reason and every count that fell" \
   || no "ACCEPT_SHRINK notes" "rc=$_rc out=$_out err=$_err"
 

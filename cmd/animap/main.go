@@ -174,7 +174,9 @@ func compare(prevPath string, acceptShrink bool, v *verdict) error {
 			err = fmt.Errorf("%w; from %+v to %+v", err, *v.PreviousCensus, v.Census)
 		}
 	} else {
-		err = v.Census.CheckFloors(release.Floors)
+		if err = v.Census.CheckFloors(release.Floors); err != nil {
+			err = fmt.Errorf("%w; the export holds %+v", err, v.Census)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("verify: %w", err)

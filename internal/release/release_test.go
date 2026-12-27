@@ -37,6 +37,17 @@ func sample() *mapread.Document {
 	}
 }
 
+// Every count has a floor: a new one without would let an export lose it
+// whole when there is no release to compare with.
+func TestFloorsCoverEveryCount(t *testing.T) {
+	floors := reflect.ValueOf(Floors)
+	for f, v := range floors.Fields() {
+		if v.Int() < 1 {
+			t.Errorf("Floors.%s is %d, want a floor above 0", f.Name, v.Int())
+		}
+	}
+}
+
 func TestStale(t *testing.T) {
 	now := time.Date(2026, 10, 21, 23, 59, 0, 0, time.UTC)
 	for name, tc := range map[string]struct {

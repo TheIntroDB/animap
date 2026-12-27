@@ -242,7 +242,7 @@ func TestVerifyShrinkGuard(t *testing.T) {
 	in := write(t, doc)
 	_, err := verify(t, "-in", in, "-previous", prev)
 	if se, ok := errors.AsType[*mapread.ShrinkError](err); !ok || !errors.Is(err, mapread.ErrShrunk) || se.Population != "entries" || se.Floor || se.Extinct {
-		t.Errorf("verify on a shrink = %v, want ErrShrunk naming entries", err)
+		t.Fatalf("verify on a shrink = %v, want ErrShrunk naming entries", err)
 	}
 	was, now := mapread.CensusOf(prevDoc), mapread.CensusOf(doc)
 	if all := fmt.Sprintf("from %+v to %+v", was, now); now.EntriesWithParts >= was.EntriesWithParts || !strings.Contains(err.Error(), all) {
