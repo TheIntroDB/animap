@@ -78,7 +78,11 @@ func TestRunExtendedBy(t *testing.T) {
 		t.Error("ExtendedBy of a run with TVDB episode ids by one without = true, want false")
 	}
 	film := Run{Kind: Regular, Start: 1, End: 1, TMDBMovies: []int{30}, TMDBMoviesShare: SharePart}
+	part := Run{Kind: Regular, Start: 1, End: 1, TVDB: targets(Target{Season: 1, Episode: 1, Share: SharePart})}
 	for share, want := range map[Share]bool{SharePart: true, ShareRepeat: false, "": false} {
+		if got := part.ExtendedBy(&Run{Kind: Regular, Start: 2, End: 2, TVDB: targets(Target{Season: 1, Episode: 2, Share: share})}); got != want {
+			t.Errorf("ExtendedBy of a part and the next slot's share %q = %t, want %t", share, got, want)
+		}
 		if got := film.ExtendedBy(&Run{Kind: Regular, Start: 2, End: 2, TMDBMovies: []int{30}, TMDBMoviesShare: share}); got != want {
 			t.Errorf("ExtendedBy of a part of a film and its share %q = %t, want %t", share, got, want)
 		}

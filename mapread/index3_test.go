@@ -306,6 +306,25 @@ func TestShare(t *testing.T) {
 			}
 		})
 	}
+	// One episode on two slots and one film of two anime keep each mark at
+	// its own.
+	doc, err = Decode(strings.NewReader(strings.NewReplacer(
+		ex3Run200, `{"kind":"regular","start":1,"end":1,"tvdb":[{"series":500,"season":1,"episode":1,"episode_ids":[9001],"share":"repeat"},{"season":1,"episode":1,"share":"part"}],"tmdb_movies":[30],"tmdb_movies_share":"part"}`,
+		`,"tvdb":[{"season":0,"episode":2,"default":true}]`, `,"tvdb":[{"season":0,"episode":2,"default":true}],"tmdb_movies":[30],"tmdb_movies_share":"repeat"`,
+	).Replace(good)), DefaultLimits())
+	if err != nil {
+		t.Fatalf("Decode of two marks = %v", err)
+	}
+	x = NewIndex(doc)
+	ep, _ = x.Episode(Ref{AniDB: 200, Kind: Regular, Number: 1})
+	if want := []Placement{{TVDBEpisode: TVDBEpisode{500, 1, 1}, ID: 9001, Share: ShareRepeat}, {TVDBEpisode: TVDBEpisode{600, 1, 1}, Share: SharePart}}; !reflect.DeepEqual(ep.TVDB.Placements, want) {
+		t.Errorf("placements = %+v, want %+v", ep.TVDB.Placements, want)
+	}
+	special = landing(100, Special, 2, 1012, false)
+	special.Share = ShareRepeat
+	if got, want := x.AtTMDBMovie(30), []Landing{special, film}; !reflect.DeepEqual(got, want) {
+		t.Errorf("AtTMDBMovie = %+v, want %+v", got, want)
+	}
 	v2 := encodeSample(t)
 	for name, edit := range map[string][2]string{
 		"share":             {`"tvdb":[{"season":0,"episode":5}]`, `"tvdb":[{"season":0,"episode":5,"share":"part"}]`},
