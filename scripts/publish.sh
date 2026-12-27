@@ -269,7 +269,7 @@ release() {
     exit 0
   fi
 
-  cp "$WORK/animap.json.sha256" "$WORK/release/animap.json.sha256"
+  mv -f "$WORK/animap.json.sha256" "$WORK/release/animap.json.sha256"
   cd "$WORK/release"
   cosign sign-blob --yes animap.json --bundle animap.json.sigstore.json
 

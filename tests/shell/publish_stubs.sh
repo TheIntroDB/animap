@@ -35,7 +35,7 @@ setup_publish() {
 }
 
 # The commands publish.sh runs that are neither stubbed nor shell builtins.
-WRAPPED="cat cp dirname git grep jq mkdir mktemp rm sed tr wc"
+WRAPPED="cat cp dirname git grep jq mkdir mktemp mv rm sed tr wc"
 
 # token_check [NAME]: the first lines of a stub or wrapper, which let the
 # token through only in NAME. It reads its own environment with builtins
