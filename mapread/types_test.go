@@ -83,10 +83,9 @@ func TestRunExtendedBy(t *testing.T) {
 	}
 }
 
-// On version 3 members, ExtendedBy holds a record-form target, whose slot
-// Decode fills, to its form and the next aired slot; order-only objects to
-// their series; and TMDB TV statements to their form, show, season and the
-// next episode.
+// On version 3 members, ExtendedBy holds a target to its ids or none and the
+// next slot, order-only objects to their series, and TMDB TV statements to
+// their form, show, season and the next episode.
 func TestRunExtendedByVersion3(t *testing.T) {
 	record := func(episode, id int) Target { return Target{Season: 1, Episode: episode, EpisodeIDs: []int{id}} }
 	tmdb := func(ts ...TMDBTarget) *[]TMDBTarget {
@@ -109,8 +108,8 @@ func TestRunExtendedByVersion3(t *testing.T) {
 		want bool
 	}{
 		{"the next slot and episode on every member", next(targets(record(2, 9002)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), true},
-		{"a record-form target at another slot", next(targets(record(3, 9003)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), false},
-		{"a slot-form target at the next slot", next(targets(at(1, 2)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), false},
+		{"a target with ids at another slot", next(targets(record(3, 9003)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), false},
+		{"a target with no ids at the next slot", next(targets(at(1, 2)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), false},
 		{"a TMDB target on another show", next(targets(record(2, 9002)), tmdb(onShow(801, 1, 2, 50002)), only(0, 9102)), false},
 		{"a TMDB target on another season", next(targets(record(2, 9002)), tmdb(onShow(0, 2, 2, 50002)), only(0, 9102)), false},
 		{"a TMDB target not one on", next(targets(record(2, 9002)), tmdb(onShow(0, 1, 3, 50002)), only(0, 9102)), false},

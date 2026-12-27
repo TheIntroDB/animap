@@ -895,9 +895,7 @@ func (w *walker) runMember(what string, r *Run, key string) (bool, error) {
 // episode id per episode when it has them, and its last landing, its
 // episode plus the span less one, at most maxNumber; one TMDB episode id
 // per episode, and its last landing the same; and one TVDB record per
-// episode in each order-only object, an episode naming a record once. A
-// record-form target has no slot yet: orderTable.fill holds its records to
-// the official order and then sets it.
+// episode in each order-only object, an episode naming a record once.
 func targetSpans(what string, r *Run) error {
 	span := r.End - r.Start + 1
 	if r.TVDB != nil {
@@ -967,10 +965,8 @@ func (w *walker) episodeIDs(what string, dst *[]int) error {
 	return err
 }
 
-// targets reads a run's TVDB targets, each with an optional series and
-// default. A version 2 target names its season and episode, and may hold
-// ids; a version 3 target holds either episode_ids (the record form) or a
-// season and an episode (the slot form).
+// targets reads a run's TVDB targets, each with its season and episode, and
+// an optional series, episode_ids and default.
 func (w *walker) targets(what string, dst *[]Target) error {
 	_, err := w.array(what, func(i int) error {
 		at := fmt.Sprintf("%s[%d]", what, i)
@@ -990,14 +986,9 @@ func (w *walker) targets(what string, dst *[]Target) error {
 			}
 			return false, nil
 		})
-		slot := t.Season >= 0 || t.Episode > 0
 		switch {
 		case err != nil:
 			return err
-		case w.v3 && t.EpisodeIDs != nil && slot:
-			return fmt.Errorf("%s has episode_ids and a season or episode, so it is neither the record nor the slot form", at)
-		case w.v3 && t.EpisodeIDs != nil:
-			t.Season = 0
 		case t.Season < 0 || t.Episode == 0:
 			return fmt.Errorf("%s needs season and episode", at)
 		}

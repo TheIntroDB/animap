@@ -9,7 +9,7 @@ import "slices"
 const Version = version3
 
 // version3 is the format version that adds the TMDB TV members, the TVDB
-// table and record-form targets; every gate on their rules compares with it.
+// table and its rules for targets; every gate on their rules compares with it.
 const version3 = 3
 
 // versions is every version Decode reads, each under its own rules.
@@ -208,9 +208,8 @@ type Run struct {
 // Target is a TVDB episode in official order as a row writes it. Series is
 // its series when that is not the row's TVDBID, 0 for the row's.
 // EpisodeIDs[i] is the TVDB episode id of Episode+i, nil when the document
-// holds none. Default marks a target resting only on a default. On version
-// 3 a target with EpisodeIDs is in record form, and Decode fills Season and
-// Episode from the TVDB table's official order.
+// holds none; on version 3 they are the records the TVDB table's official
+// order has there. Default marks a target resting only on a default.
 type Target struct {
 	Series     int   `json:"series,omitempty"`
 	Season     int   `json:"season"`
@@ -326,8 +325,7 @@ type OrderRun struct {
 // as many targets, each of next's starting just past where r's at its
 // index ends (TVDB: same series, season, Default, ids in both or neither;
 // TMDB TV: same show, season); as many order-only objects, on the series
-// of r's at their index; equal TMDBMovies. A record-form target compares
-// by its slot, which Decode fills in and a producer building one sets.
+// of r's at their index; equal TMDBMovies.
 func (r *Run) ExtendedBy(next *Run) bool {
 	if r.Kind != next.Kind || r.End != next.Start-1 || (r.AniDBEpisodeIDs == nil) != (next.AniDBEpisodeIDs == nil) ||
 		(r.TVDB == nil) != (next.TVDB == nil) || (r.TMDBTV == nil) != (next.TMDBTV == nil) {
