@@ -132,7 +132,7 @@ func TestDecodeRefuses(t *testing.T) {
 		{"a table missing", `,"entries":[`, `,"rows":[`, ErrNotDocument, "a member of [generated_at sources attribution anime entries] is missing"},
 		{"tables out of order", anime + "," + entries, entries + "," + anime, ErrNotDocument, "anime is out of order"},
 		{"a table null", `"entries":[{"anilist_id":1`, `"entries":null,"x":[{"anilist_id":1`, ErrNotDocument, "entries is null"},
-		{"trailing data", tail, tail + ` {}`, ErrNotDocument, "after the document: jsonx: trailing data after top-level value"},
+		{"trailing data", tail, tail + ` {}`, ErrNotDocument, "after the document: trailing data after the value"},
 		{"sources.mapping.revision empty", `"revision":"r"`, `"revision":""`, ErrInvalid, "sources.mapping.revision is empty or over 100 bytes"},
 		{"sources.mapping.revision of 101 bytes", `"revision":"r"`, `"revision":"` + strings.Repeat("r", 101) + `"`, ErrInvalid, "sources.mapping.revision is empty or over 100 bytes"},
 		{"sources.mapping.revision null", `"revision":"r"`, `"revision":null`, ErrInvalid, "sources.mapping.revision is null"},
@@ -253,8 +253,8 @@ func TestDecodeRefuses(t *testing.T) {
 		{"a fractional number", `"anidb_id":3,`, `"anidb_id":3.5,`, ErrInvalid, "anime[2]: anidb_id: 3.5 is not written as an integer"},
 		{"an integer written with a fraction", `"anidb_id":3,`, `"anidb_id":3.0,`, ErrInvalid, "anime[2]: anidb_id: 3.0 is not written as an integer"},
 		{"an integer written with an exponent", `"anidb_id":3,`, `"anidb_id":3e0,`, ErrInvalid, "anime[2]: anidb_id: 3e0 is not written as an integer"},
-		{"a repeated key", row4, `{"anidb_id":4,"type":"OVA","type":"TV"}`, ErrInvalid, `anime[3]: jsonx: duplicate object key: "type"`},
-		{"a case-folded repeated key", row4, `{"anidb_id":4,"type":"OVA","TYPE":"TV"}`, ErrInvalid, `anime[3]: jsonx: duplicate object key: "TYPE"`},
+		{"a repeated key", row4, `{"anidb_id":4,"type":"OVA","type":"TV"}`, ErrInvalid, `anime[3]: "type" is repeated`},
+		{"a case-folded repeated key", row4, `{"anidb_id":4,"type":"OVA","TYPE":"TV"}`, ErrInvalid, `anime[3]: "TYPE" is repeated`},
 		{"a key matching only case-insensitively", `{"anilist_id":1,"type":"TV",`, `{"ANILIST_ID":1,"type":"TV",`, ErrInvalid, "entries[0]: anilist_id is missing"},
 		{"a number past the format's bound", `"last":{"regular":2}`, `"last":{"regular":1048577}`, ErrInvalid, "anime[1]: last.regular is 1048577, above 1048576"},
 		{
@@ -461,14 +461,14 @@ func TestDecodeErrorClasses(t *testing.T) {
 		{name: "a cut after sources", r: strings.NewReader(cutAfter(`"sources"`)), says: "sources: document truncated"},
 		{name: "a cut inside a row", r: strings.NewReader(cutAfter(`"anime":[{"anidb_id":1,`)), says: "anime[0]: document truncated"},
 		{name: "a cut mid-rune", r: iotest.OneByteReader(strings.NewReader(cutAfter(`"notice":"`) + "\xe7\xbf")), says: "attribution: document truncated"},
-		{name: "a read error after the brace", r: failing("{"), says: "document key: " + io.ErrClosedPipe.Error()},
-		{name: "a read error after version", r: failing(`{"version":2`), says: "version: " + io.ErrClosedPipe.Error()},
-		{name: "a read error mid-document", r: failing(cutAfter(`"mapping":{`)), says: "sources: " + io.ErrClosedPipe.Error()},
-		{name: "a read error after the document", r: failing(good), says: "after the document: jsonx: trailing data after top-level value: " + io.ErrClosedPipe.Error()},
+		{name: "a read error after the brace", r: failing("{"), says: "document key: jsontext: read error: " + io.ErrClosedPipe.Error()},
+		{name: "a read error after version", r: failing(`{"version":2`), says: "version: jsontext: read error: " + io.ErrClosedPipe.Error()},
+		{name: "a read error mid-document", r: failing(cutAfter(`"mapping":{`)), says: "read error: " + io.ErrClosedPipe.Error()},
+		{name: "a read error after the document", r: failing(good), says: "after the document: jsontext: read error: " + io.ErrClosedPipe.Error()},
 		{name: "an empty object", r: strings.NewReader("{}"), want: ErrNotDocument, says: "document is empty"},
 		{name: "version alone", r: strings.NewReader(`{"version":2}`), want: ErrNotDocument, says: "a member of [generated_at sources attribution anime entries] is missing"},
 		{name: "no entries", r: strings.NewReader(good[:strings.Index(good, `,"entries"`)] + "}"), want: ErrNotDocument, says: "a member of [generated_at sources attribution anime entries] is missing"},
-		{name: "an array", r: strings.NewReader("[1]"), want: ErrNotDocument, says: "document: jsonx: expected '{', got '['"},
+		{name: "an array", r: strings.NewReader("[1]"), want: ErrNotDocument, says: "document: starts with [, not {"},
 		{name: "null", r: strings.NewReader("null"), want: ErrNotDocument, says: "document is null"},
 		{
 			name: "one byte over the cap", r: strings.NewReader(good), lim: Limits{MaxDocumentBytes: int64(len(good)) - 1}, want: ErrTooLarge,
@@ -499,8 +499,7 @@ func TestDecodeErrorClasses(t *testing.T) {
 	}
 }
 
-// encoding/json reads an invalid byte in a string as U+FFFD, so Decode
-// checks the stream itself; a rune split across reads is still UTF-8.
+// A rune split across reads is still UTF-8.
 func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 	good, err := os.ReadFile("testdata/mini.json")
 	if err != nil {
@@ -521,6 +520,7 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 		"a rune cut by a later byte":            swap(`"notice":"a`, "\"notice\":\"\xe7\xbfa"),
 		"a surrogate":                           swap(`"notice":"a`, "\"notice\":\"\xed\xa0\x80a"),
 		"an invalid byte in a skipped member":   swap(`{"version":2,`, "{\"version\":2,\"future\":\"\xff\","),
+		"an escaped lone surrogate":             swap(`"notice":"a`, `"notice":"\ud800a`),
 	} {
 		for reader, r := range map[string]func() io.Reader{
 			"whole":    func() io.Reader { return bytes.NewReader(body) },
@@ -545,6 +545,45 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 				t.Errorf("attribution.notice = %.40q, want it to start with %q", doc.Attribution.Notice, want)
 			}
 		})
+	}
+}
+
+// However the bytes arrive, a broken document gets one answer.
+func TestDecodeAnswersAlikeWholeAndByteByByte(t *testing.T) {
+	body := []byte("{\"version\":000000000000000\x83")
+	_, whole := Decode(bytes.NewReader(body), Limits{})
+	_, byByte := Decode(iotest.OneByteReader(bytes.NewReader(body)), Limits{})
+	if Refusal(whole) == nil || Refusal(whole) != Refusal(byByte) {
+		t.Errorf("Decode = %v whole and %v byte by byte, want one refusal", whole, byByte)
+	}
+}
+
+// A member Decode does not know is skipped, but a name repeated in it is
+// refused as in any other, and an error never prints a long name whole.
+func TestDecodeRefusesARepeatInAMemberItDoesNotKnow(t *testing.T) {
+	good := encodeSample(t)
+	long := strings.Repeat("x", 5000)
+	for name, tc := range map[string]struct{ future, says string }{
+		"the same name":             {`{"a":[{"b":1,"b":2}]}`, `"b" is repeated`},
+		"another case":              {`{"a":[{"b":1,"B":2}]}`, `"B" is repeated`},
+		"a fold beyond ASCII":       {`{"k":1,"\u212a":2}`, "is repeated"},
+		"a long name":               {`{"` + long + `":1,"` + long + `":2}`, "is repeated"},
+		"the same name, two levels": {`{"a":{"a":{"a":1}},"b":["a","a"]}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Decode(strings.NewReader(strings.Replace(good, `{"version":2,`, `{"version":2,"future":`+tc.future+`,`, 1)), Limits{})
+			switch {
+			case tc.says == "" && err != nil:
+				t.Errorf("Decode = %v, want it accepted", err)
+			case tc.says != "" && (!errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "future: ") || !strings.Contains(err.Error(), tc.says)):
+				t.Errorf("Decode = %v, want ErrInvalid in future saying %q", err, tc.says)
+			case err != nil && len(err.Error()) > 200:
+				t.Errorf("Decode's error is %d bytes long", len(err.Error()))
+			}
+		})
+	}
+	if _, err := Decode(strings.NewReader(`{"version":2,"`+long+`":1,"`+long+`":2}`), Limits{}); !errors.Is(err, ErrNotDocument) || len(err.Error()) > 200 {
+		t.Errorf("Decode of a long top-level name twice = %.300v, want a short ErrNotDocument", err)
 	}
 }
 

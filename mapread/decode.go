@@ -2,7 +2,7 @@ package mapread
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -12,9 +12,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
-
-	"github.com/cplieger/go/jsonx"
 )
 
 // Limits bound one Decode. A zero field takes DefaultLimits' value.
@@ -95,24 +92,17 @@ func (e *VersionError) Error() string {
 // Unwrap makes errors.Is(err, ErrVersion) hold.
 func (*VersionError) Unwrap() error { return ErrVersion }
 
-// What capReader returns past its cap, and on bytes that are not UTF-8.
-var (
-	errOverCap = errors.New("mapread: document over the byte cap")
-	errBadUTF8 = errors.New("mapread: document is not UTF-8")
-)
+// errOverCap is what capReader returns past its cap.
+var errOverCap = errors.New("mapread: document over the byte cap")
 
 // capReader reads at most left bytes and fails, rather than truncating,
-// when r holds more, and fails on bytes that are not UTF-8. It records how
-// the underlying stream ended, which is what tells a truncated or failed
-// read from a malformed document.
+// when r holds more. It records a failed read, which is what tells it from
+// a malformed document.
 type capReader struct {
 	r       io.Reader
 	readErr error
 	left    int64
-	nheld   int
-	held    [utf8.UTFMax]byte
 	over    bool
-	eof     bool
 }
 
 func (c *capReader) Read(p []byte) (int, error) {
@@ -130,65 +120,110 @@ func (c *capReader) Read(p []byte) (int, error) {
 	}
 	n, err := c.r.Read(p)
 	c.left -= int64(n)
-	if !c.validUTF8(p[:n]) {
-		return 0, errBadUTF8
-	}
 	return n, c.note(err)
 }
 
-// validUTF8 checks b, which continues the bytes read before it, holding a
-// rune cut at its end until the next read completes it; capReader leaves a
-// stream ending on one to encoding/json, which reports a cut string as
-// truncated. encoding/json would otherwise accept an invalid byte in a
-// string as U+FFFD.
-func (c *capReader) validUTF8(b []byte) bool {
-	b, ok := c.finishHeld(b)
-	if !ok || c.nheld > 0 {
-		return ok
-	}
-	cut := runeCut(b)
-	c.nheld = copy(c.held[:], b[cut:])
-	return utf8.Valid(b[:cut])
-}
-
-// finishHeld completes the held rune from b's first bytes and returns the
-// rest of b.
-func (c *capReader) finishHeld(b []byte) ([]byte, bool) {
-	for c.nheld > 0 && len(b) > 0 {
-		c.held[c.nheld] = b[0]
-		c.nheld++
-		b = b[1:]
-		if utf8.FullRune(c.held[:c.nheld]) {
-			if r, size := utf8.DecodeRune(c.held[:c.nheld]); r == utf8.RuneError && size == 1 {
-				return b, false
-			}
-			c.nheld = 0
-		}
-	}
-	return b, true
-}
-
-// runeCut is where a rune cut by b's end starts, or len(b).
-func runeCut(b []byte) int {
-	for i := len(b) - 1; i >= 0 && i >= len(b)-utf8.UTFMax; i-- {
-		if utf8.RuneStart(b[i]) {
-			if !utf8.FullRune(b[i:]) {
-				return i
-			}
-			break
-		}
-	}
-	return len(b)
-}
-
 func (c *capReader) note(err error) error {
-	switch {
-	case errors.Is(err, io.EOF):
-		c.eof = true
-	case err != nil:
+	if err != nil && !errors.Is(err, io.EOF) {
 		c.readErr = err
 	}
 	return err
+}
+
+// errRepeated is a name that repeats another of its object, by foldKey.
+var errRepeated = errors.New("is repeated")
+
+// repeated turns jsontext's refusal of an exact repeat, which prints the
+// whole name, into errRepeated on its first 64 bytes, and returns every
+// other error as it is.
+func repeated(err error) error {
+	if se, ok := errors.AsType[*jsontext.SyntacticError](err); ok && errors.Is(err, jsontext.ErrDuplicateName) {
+		return fmt.Errorf("%.64q %w", se.JSONPointer.LastToken(), errRepeated)
+	}
+	return err
+}
+
+// reader reads JSON under jsontext's defaults: UTF-8 alone, no name twice in
+// one object, and a stream that ends too early as io.ErrUnexpectedEOF.
+type reader struct{ *jsontext.Decoder }
+
+func newReader(r io.Reader) reader { return reader{jsontext.NewDecoder(r)} }
+
+// open reads the start of an object or an array, or a null as false.
+func (r reader) open(kind jsontext.Kind) (bool, error) {
+	tok, err := r.ReadToken()
+	switch {
+	case err != nil:
+		return false, err
+	case tok.Kind() == 'n':
+		return false, nil
+	case tok.Kind() != kind:
+		return false, fmt.Errorf("starts with %s, not %s", tok.Kind(), kind)
+	}
+	return true, nil
+}
+
+// more reports whether something else than the closing token follows; a
+// stream that ends or fails there is an error of the next read.
+func (r reader) more() bool {
+	kind := r.PeekKind()
+	return kind != '}' && kind != ']'
+}
+
+func (r reader) key() (string, error) {
+	tok, err := r.ReadToken()
+	if err != nil {
+		return "", err
+	}
+	return tok.String(), nil
+}
+
+func (r reader) closing() error {
+	_, err := r.ReadToken()
+	return err
+}
+
+// end checks that nothing follows the value read.
+func (r reader) end() error {
+	switch _, err := r.ReadToken(); {
+	case err == nil:
+		return errors.New("trailing data after the value")
+	case !errors.Is(err, io.EOF):
+		return err
+	}
+	return nil
+}
+
+// skip reads one value and refuses a repeated name in any of its objects.
+func (r reader) skip() error {
+	var open []map[string]bool
+	for {
+		tok, err := r.ReadToken()
+		if err != nil {
+			return err
+		}
+		switch tok.Kind() {
+		case '{':
+			open = append(open, map[string]bool{})
+		case '[':
+			open = append(open, nil)
+		case '}', ']':
+			open = open[:len(open)-1]
+		case '"':
+			// The stack counts names and values, so a name makes it odd.
+			if _, n := r.StackIndex(r.StackDepth()); len(open) > 0 && open[len(open)-1] != nil && n%2 == 1 {
+				key := tok.String()
+				f := foldKey(key)
+				if open[len(open)-1][f] {
+					return fmt.Errorf("%.64q %w", key, errRepeated)
+				}
+				open[len(open)-1][f] = true
+			}
+		}
+		if len(open) == 0 {
+			return nil
+		}
+	}
 }
 
 // Decode reads one document from r, streaming it, under lim. A version
@@ -202,7 +237,7 @@ func (c *capReader) note(err error) error {
 func Decode(r io.Reader, lim Limits) (*Document, error) {
 	lim = lim.orDefault()
 	cr := &capReader{r: r, left: lim.MaxDocumentBytes}
-	d := &decoder{dec: jsonx.NewDecoder(cr, 0), cr: cr, lim: lim}
+	d := &decoder{dec: newReader(cr), cr: cr, lim: lim}
 	doc, err := d.document()
 	if err != nil {
 		return nil, err
@@ -214,7 +249,7 @@ func Decode(r io.Reader, lim Limits) (*Document, error) {
 }
 
 type decoder struct {
-	dec *jsonx.Decoder
+	dec reader
 	cr  *capReader
 	lim Limits
 	v3  bool
@@ -222,22 +257,26 @@ type decoder struct {
 
 // stream classifies a failure of the document stream: past the byte cap;
 // a failed read, or a stream that ended mid-document, which stays plain;
-// else malformed JSON or not UTF-8. encoding/json reports a stream ending
-// mid-value as io.ErrUnexpectedEOF from Decode and as a SyntaxError from
-// Token.
+// else malformed JSON or not UTF-8.
 func (d *decoder) stream(what string, err error) error {
-	var syntax *json.SyntaxError
-	truncated := d.cr.eof && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) ||
-		errors.As(err, &syntax) && strings.Contains(syntax.Error(), "unexpected end of JSON input"))
 	switch {
 	case d.cr.over || errors.Is(err, errOverCap):
 		return fmt.Errorf("%w: document over %d bytes", ErrTooLarge, d.lim.MaxDocumentBytes)
 	case d.cr.readErr != nil:
 		return fmt.Errorf("mapread: %s: %w", what, err)
-	case truncated:
+	case errors.Is(err, io.ErrUnexpectedEOF):
 		return fmt.Errorf("mapread: %s: document truncated: %w", what, err)
 	}
-	return fmt.Errorf("%w: %s: %w", ErrNotDocument, what, err)
+	return fmt.Errorf("%w: %s: %w", ErrNotDocument, what, repeated(err))
+}
+
+// value classifies a failure inside the value what: a repeated name is a
+// broken rule of the format, everything else the stream's.
+func (d *decoder) value(what string, err error) error {
+	if err = repeated(err); errors.Is(err, errRepeated) {
+		return fmt.Errorf("%w: %s: %w", ErrInvalid, what, err)
+	}
+	return d.stream(what, err)
 }
 
 // documentMembers are the known top-level members after version, in the
@@ -271,7 +310,7 @@ func (d *decoder) memberList() []string {
 }
 
 func (d *decoder) document() (*Document, error) {
-	ok, err := d.dec.Open('{')
+	ok, err := d.dec.open('{')
 	switch {
 	case errors.Is(err, io.EOF) && !d.cr.over:
 		return nil, fmt.Errorf("mapread: body is empty: %w", err)
@@ -287,7 +326,7 @@ func (d *decoder) document() (*Document, error) {
 	if err := d.members(doc); err != nil {
 		return nil, err
 	}
-	if err := d.dec.End(); err != nil {
+	if err := d.dec.end(); err != nil {
 		return nil, d.stream("after the document", err)
 	}
 	return doc, nil
@@ -299,8 +338,8 @@ func (d *decoder) document() (*Document, error) {
 func (d *decoder) members(doc *Document) error {
 	seen, got, list := -1, 0, d.memberList()
 	keys := map[string]bool{foldKey("version"): true}
-	for d.dec.More() {
-		key, err := d.dec.Key()
+	for d.dec.more() {
+		key, err := d.dec.key()
 		if err != nil {
 			return d.stream("document key", err)
 		}
@@ -333,8 +372,8 @@ func (d *decoder) unknown(key string) error {
 	if key == keyTVDB {
 		return fmt.Errorf("%w: %w", ErrInvalid, reserved(key))
 	}
-	if err := d.dec.Skip(); err != nil {
-		return d.stream(key, err)
+	if err := d.dec.skip(); err != nil {
+		return d.value(key, err)
 	}
 	return nil
 }
@@ -380,7 +419,7 @@ func indexOf(list []string, s string) int {
 // judging the members it read, so a cut or failed stream is reported as
 // such whatever More answered there.
 func (d *decoder) close() error {
-	if err := d.dec.Close(); err != nil {
+	if err := d.dec.closing(); err != nil {
 		return d.stream("document end", err)
 	}
 	return nil
@@ -388,21 +427,21 @@ func (d *decoder) close() error {
 
 // version reads the first member, which must be version.
 func (d *decoder) version(doc *Document) error {
-	if !d.dec.More() {
+	if !d.dec.more() {
 		if err := d.close(); err != nil {
 			return err
 		}
 		return fmt.Errorf("%w: document is empty", ErrNotDocument)
 	}
-	key, err := d.dec.Key()
+	key, err := d.dec.key()
 	if err != nil {
 		return d.stream("document key", err)
 	}
 	if key != "version" {
 		return fmt.Errorf("%w: the first member is %.64q, not version", ErrNotDocument, key)
 	}
-	var raw json.RawMessage
-	if err = d.dec.Decode(&raw); err != nil {
+	raw, err := d.dec.ReadValue()
+	if err != nil {
 		return d.stream("version", err)
 	}
 	v, null, err := intOf(raw)
@@ -454,22 +493,22 @@ func (d *decoder) member(doc *Document, key string) error {
 
 // raw reads the next value whole, under MaxRowBytes, and refuses a key
 // repeated in any of its objects.
-func (d *decoder) raw(what string) (json.RawMessage, error) {
-	var raw json.RawMessage
-	if err := d.dec.Decode(&raw); err != nil {
-		return nil, d.stream(what, err)
+func (d *decoder) raw(what string) (jsontext.Value, error) {
+	raw, err := d.dec.ReadValue()
+	if err != nil {
+		return nil, d.value(what, err)
 	}
 	if len(raw) > d.lim.MaxRowBytes {
 		return nil, fmt.Errorf("%w: %s is %d bytes, over %d", ErrTooLarge, what, len(raw), d.lim.MaxRowBytes)
 	}
-	if err := jsonx.Preflight(bytes.NewReader(raw)); err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, what, err)
+	if err := newReader(bytes.NewReader(raw)).skip(); err != nil {
+		return nil, d.value(what, err)
 	}
 	return raw, nil
 }
 
 func table[T any](d *decoder, name string, row func(*walker, *T) error) ([]T, error) {
-	ok, err := d.dec.Open('[')
+	ok, err := d.dec.open('[')
 	if err != nil {
 		return nil, d.stream(name, err)
 	}
@@ -477,7 +516,7 @@ func table[T any](d *decoder, name string, row func(*walker, *T) error) ([]T, er
 		return nil, fmt.Errorf("%w: %s is null", ErrNotDocument, name)
 	}
 	out := []T{}
-	for i := 0; d.dec.More(); i++ {
+	for i := 0; d.dec.more(); i++ {
 		if i == d.lim.MaxRows {
 			return nil, fmt.Errorf("%w: %s has more than %d rows", ErrTooLarge, name, d.lim.MaxRows)
 		}
@@ -492,7 +531,7 @@ func table[T any](d *decoder, name string, row func(*walker, *T) error) ([]T, er
 		}
 		out = append(out, v)
 	}
-	if err := d.dec.Close(); err != nil {
+	if err := d.dec.closing(); err != nil {
 		return nil, d.stream(name, err)
 	}
 	return out, nil
@@ -501,11 +540,11 @@ func table[T any](d *decoder, name string, row func(*walker, *T) error) ([]T, er
 // row walks one complete row under the document's version; any failure
 // is ErrInvalid at where, except that a document of the earlier shape
 // stays ErrVersion alone.
-func (d *decoder) row(where string, raw json.RawMessage, fn func(*walker) error) error {
-	w := &walker{dec: jsonx.NewDecoder(bytes.NewReader(raw), 0), v3: d.v3}
+func (d *decoder) row(where string, raw jsontext.Value, fn func(*walker) error) error {
+	w := &walker{dec: newReader(bytes.NewReader(raw)), v3: d.v3}
 	err := fn(w)
 	if err == nil {
-		err = w.dec.End()
+		err = w.dec.end()
 	}
 	switch {
 	case errors.Is(err, ErrVersion):
@@ -520,7 +559,7 @@ func (d *decoder) row(where string, raw json.RawMessage, fn func(*walker) error)
 // or a value of the wrong JSON type, is refused for every known member.
 // v3 reads the row under version 3's rules, else version 2's.
 type walker struct {
-	dec *jsonx.Decoder
+	dec reader
 	v3  bool
 }
 
@@ -536,15 +575,15 @@ func (w *walker) only3(what string, read func() error) (bool, error) {
 // object walks an object; field reports whether it consumed key's value,
 // and any key it does not is skipped. n is the number of members.
 func (w *walker) object(what string, field func(key string) (bool, error)) (n int, err error) {
-	ok, err := w.dec.Open('{')
+	ok, err := w.dec.open('{')
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", what, err)
 	}
 	if !ok {
 		return 0, fmt.Errorf("%s is null", what)
 	}
-	for ; w.dec.More(); n++ {
-		key, err := w.dec.Key()
+	for ; w.dec.more(); n++ {
+		key, err := w.dec.key()
 		if err != nil {
 			return 0, err
 		}
@@ -553,34 +592,34 @@ func (w *walker) object(what string, field func(key string) (bool, error)) (n in
 			return 0, err
 		}
 		if !known {
-			if err := w.dec.Skip(); err != nil {
+			if err := w.dec.SkipValue(); err != nil {
 				return 0, err
 			}
 		}
 	}
-	return n, w.dec.Close()
+	return n, w.dec.closing()
 }
 
 func (w *walker) array(what string, elem func(i int) error) (n int, err error) {
-	ok, err := w.dec.Open('[')
+	ok, err := w.dec.open('[')
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", what, err)
 	}
 	if !ok {
 		return 0, fmt.Errorf("%s is null", what)
 	}
-	for ; w.dec.More(); n++ {
+	for ; w.dec.more(); n++ {
 		if err := elem(n); err != nil {
 			return 0, err
 		}
 	}
-	return n, w.dec.Close()
+	return n, w.dec.closing()
 }
 
 // intOf reads one JSON value as an integer written with digits alone, as
 // Encode writes one: JSON Schema's integer type also admits 2.0 and 2e0.
 // null reports true with no error.
-func intOf(raw json.RawMessage) (v int, null bool, err error) {
+func intOf(raw jsontext.Value) (v int, null bool, err error) {
 	s := string(raw)
 	switch {
 	case s == "null":
@@ -599,8 +638,8 @@ func intOf(raw json.RawMessage) (v int, null bool, err error) {
 
 // integer reads an integer of at least minimum.
 func (w *walker) integer(what string, dst *int, minimum int) error {
-	var raw json.RawMessage
-	if err := w.dec.Decode(&raw); err != nil {
+	raw, err := w.dec.ReadValue()
+	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	v, null, err := intOf(raw)
@@ -629,14 +668,16 @@ func (w *walker) number(what string, dst *int, minimum int) error {
 }
 
 func (w *walker) str(what string, dst *string) error {
-	var v *string
-	if err := w.dec.Decode(&v); err != nil {
+	tok, err := w.dec.ReadToken()
+	switch {
+	case err != nil:
 		return fmt.Errorf("%s: %w", what, err)
-	}
-	if v == nil {
+	case tok.Kind() == 'n':
 		return fmt.Errorf("%s is null", what)
+	case tok.Kind() != '"':
+		return fmt.Errorf("%s starts with %s, not a string", what, tok.Kind())
 	}
-	*dst = *v
+	*dst = tok.String()
 	return nil
 }
 
@@ -673,11 +714,11 @@ func utcInstant(s string) bool {
 
 // isTrue reads a member whose only value is true.
 func (w *walker) isTrue(what string, dst *bool) error {
-	var v *bool
-	if err := w.dec.Decode(&v); err != nil {
+	tok, err := w.dec.ReadToken()
+	switch {
+	case err != nil:
 		return fmt.Errorf("%s: %w", what, err)
-	}
-	if v == nil || !*v {
+	case tok.Kind() != 't':
 		return fmt.Errorf("%s is present and not true", what)
 	}
 	*dst = true
