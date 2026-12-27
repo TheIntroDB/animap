@@ -187,8 +187,8 @@ func TestVerifyBothStaleReasons(t *testing.T) {
 // With no release to compare, the census must meet the floors, which
 // -accept-shrink does not lift.
 func TestVerifyWithNoComparableRelease(t *testing.T) {
-	version4 := filepath.Join(t.TempDir(), "v4.json")
-	if err := os.WriteFile(version4, []byte(`{"version":4}`), 0o600); err != nil {
+	earlier, err := os.ReadFile(earlierFixture)
+	if err != nil {
 		t.Fatal(err)
 	}
 	in := write(t, fresh(t))
@@ -196,9 +196,8 @@ func TestVerifyWithNoComparableRelease(t *testing.T) {
 		previous, want string
 	}{
 		"no path":       {"", previousNone},
-		"no file":       {filepath.Join(t.TempDir(), "absent.json"), previousNone},
-		"earlier shape": {earlierFixture, previousEarlier},
-		"other version": {version4, previousOther},
+		"earlier shape": {writeExport(t, earlier), previousEarlier},
+		"other version": {writeExport(t, []byte(`{"version":4}`)), previousOther},
 	} {
 		t.Run(name, func(t *testing.T) {
 			args := []string{"-in", in, "-accept-shrink"}
@@ -228,8 +227,11 @@ func TestVerifyShrinkGuard(t *testing.T) {
 	if se, ok := errors.AsType[*mapread.ShrinkError](err); !ok || !errors.Is(err, mapread.ErrShrunk) || se.Population != "entries" || se.Floor || se.Extinct {
 		t.Errorf("verify on a shrink = %v, want ErrShrunk naming entries", err)
 	}
-	if _, err := verify(t, "-in", in, "-previous", prev, "-accept-shrink"); err != nil {
-		t.Errorf("verify on a shrink with -accept-shrink = %v, want accepted", err)
+	if v, err := verify(t, "-in", in, "-previous", prev, "-accept-shrink"); err != nil || !strings.HasPrefix(v.Shrunk, "entries fell from ") {
+		t.Errorf("verify on a shrink with -accept-shrink = %v, shrunk %q; want accepted, naming entries", err, v.Shrunk)
+	}
+	if v, err := verify(t, "-in", prev, "-previous", prev, "-accept-shrink"); err != nil || v.Shrunk != "" {
+		t.Errorf("verify with nothing shrunk and -accept-shrink = %v, shrunk %q; want accepted, naming nothing", err, v.Shrunk)
 	}
 }
 
@@ -264,18 +266,40 @@ func TestVerifyRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := write(t, fresh(t))
+	plain, err := mapread.Encode(fresh(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := func(old, new string) []string {
+		if !bytes.Contains(plain, []byte(old)) {
+			t.Fatalf("Setup: the export lacks %s", old)
+		}
+		return []string{"-in", writeExport(t, bytes.Replace(plain, []byte(old), []byte(new), 1))}
+	}
+	unmatched := writeExport(t, plain)
+	if err := os.WriteFile(unmatched+".sha256", mapread.Sidecar(sha256.Sum256([]byte("other"))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ahead := fresh(t)
+	ahead.GeneratedAt = now.Add(time.Hour).Format(time.RFC3339)
 	for name, tc := range map[string]struct {
 		want error
 		args []string
 	}{
-		"an export in the earlier shape": {mapread.ErrVersion, []string{"-in", writeExport(t, earlier)}},
-		"a missing export":               {os.ErrNotExist, []string{"-in", filepath.Join(t.TempDir(), "absent.json")}},
-		"an export that does not decode": {nil, []string{"-in", broken}},
-		"an unreadable previous release": {nil, []string{"-in", in, "-previous", broken}},
-		"no command":                     {errUsage, nil},
-		"no -in":                         {errUsage, []string{}},
-		"an argument":                    {errUsage, []string{"-in", in, "extra"}},
-		"an unknown flag":                {errUsage, []string{"-in", in, "-build"}},
+		"a top-level member the format lacks":     {errForeign, with(`{"version":2,`, `{"version":2,"private":1,`)},
+		"a row's member the format lacks":         {errForeign, with(`{"anidb_id":`, `{"private":"x","anidb_id":`)},
+		"a space":                                 {errForeign, with(`{"version":2,`, `{"version":2, `)},
+		"an export from the future, stale or not": {nil, []string{"-in", write(t, ahead), "-accept-stale"}},
+		"a missing previous release":              {os.ErrNotExist, []string{"-in", in, "-previous", filepath.Join(t.TempDir(), "absent.json")}},
+		"a previous release with another sidecar": {mapread.ErrChecksum, []string{"-in", in, "-previous", unmatched}},
+		"an export in the earlier shape":          {mapread.ErrVersion, []string{"-in", writeExport(t, earlier)}},
+		"a missing export":                        {os.ErrNotExist, []string{"-in", filepath.Join(t.TempDir(), "absent.json")}},
+		"an export that does not decode":          {nil, []string{"-in", broken}},
+		"an unreadable previous release":          {nil, []string{"-in", in, "-previous", broken}},
+		"no command":                              {errUsage, nil},
+		"no -in":                                  {errUsage, []string{}},
+		"an argument":                             {errUsage, []string{"-in", in, "extra"}},
+		"an unknown flag":                         {errUsage, []string{"-in", in, "-build"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var err error
