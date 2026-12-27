@@ -70,11 +70,11 @@ silent() { ! ls "$STUB"/said-* "$STUB"/closed-* >/dev/null 2>&1; }
 printf '{"tag_name":"v2026.10.20","body":"content_hash: %s\\r\\nrevision: x"}\n' "$HASH" >"$STUB/release.json"
 for n in 5 6 7; do issue "$n" open mapping; done
 
-reports '[{"issue":5,"checked":25,"changed":3},{"issue":6,"checked":2,"changed":0},{"issue":7,"checked":0,"changed":0}]'
+reports '[{"issue":5,"checked":25,"changed":3,"open":0},{"issue":6,"checked":2,"changed":0,"open":3},{"issue":7,"checked":0,"changed":0,"open":0}]'
 [ "$_rc" -eq 0 ] && ok "three answers" || no "three answers" "exit $_rc: $_err"
 said 5 'Matches checked: 25\. Matches changed: 3\. \[Release v2026\.10\.20\]\(https://github\.com/cplieger/animap/releases/tag/v2026\.10\.20\)' && [ -f "$STUB/closed-5" ] \
   && ok "a changed one names the release and is closed" || no "a changed one names the release and is closed" "$(cat "$STUB/said-5")"
-said 6 'Matches checked: 2\. Matches changed: 0\. The file stays as it was' && [ -f "$STUB/closed-6" ] \
+said 6 'Matches checked: 2\. Matches changed: 0\. Matches with no clear answer: 3\. The file stays as it was' && [ -f "$STUB/closed-6" ] \
   && ok "an unchanged one is closed" || no "an unchanged one is closed" "$(cat "$STUB/said-6")"
 said 7 'does not know the anime or the episode' && [ ! -f "$STUB/closed-7" ] \
   && ok "one with no anime stays open" || no "one with no anime stays open" "$(cat "$STUB/said-7")"
@@ -86,7 +86,7 @@ printf "$mine" '<!-- animap: checked -->' >"$STUB/comments-5.json"
 # shellcheck disable=SC2059
 printf "$mine" '<!-- animap: not found -->' >"$STUB/comments-6.json"
 printf '[{"id":1,"user":{"login":"someone"},"body":"<!-- animap: checked -->"}]\n' >"$STUB/comments-7.json"
-reports '[{"issue":5,"checked":25,"changed":3},{"issue":6,"checked":2,"changed":0},{"issue":7,"checked":2,"changed":0}]'
+reports '[{"issue":5,"checked":25,"changed":3,"open":0},{"issue":6,"checked":2,"changed":0,"open":0},{"issue":7,"checked":2,"changed":0,"open":0}]'
 [ "$_rc" -eq 0 ] && [ ! -f "$STUB/said-5" ] && [ -f "$STUB/closed-5" ] \
   && ok "one answered and not closed is closed without a second comment" || no "one answered and not closed is closed without a second comment" "exit $_rc: $_err"
 [ -f "$STUB/closed-6" ] && ok "one that names its anime at last is answered" || no "one that names its anime at last is answered" "$_err"
@@ -95,22 +95,22 @@ reports '[{"issue":5,"checked":25,"changed":3},{"issue":6,"checked":2,"changed":
 issue 5 open mapping '"reopened"'
 # shellcheck disable=SC2059
 printf "$mine" '<!-- animap: checked -->' >"$STUB/comments-5.json"
-reports '[{"issue":5,"checked":25,"changed":3}]'
+reports '[{"issue":5,"checked":25,"changed":3,"open":0}]'
 [ "$_rc" -eq 0 ] && silent && ok "an answered one opened again is left" || no "an answered one opened again is left" "exit $_rc: $_err"
 
 issue 5 open mapping
 rm "$STUB/issue-6.json"
-reports '[{"issue":6,"checked":2,"changed":0},{"issue":5,"checked":25,"changed":3}]'
+reports '[{"issue":6,"checked":2,"changed":0,"open":0},{"issue":5,"checked":25,"changed":3,"open":0}]'
 [ "$_rc" -ne 0 ] && [ -f "$STUB/closed-5" ] && printf '%s' "$_err" | grep -q 'issue 6 was not answered' \
   && ok "one that fails is named and stops no other" || no "one that fails is named and stops no other" "exit $_rc: $_err"
 
 issue 5 closed mapping '"completed"'
 issue 6 open question
-reports '[{"issue":5,"checked":25,"changed":3},{"issue":6,"checked":2,"changed":0}]'
+reports '[{"issue":5,"checked":25,"changed":3,"open":0},{"issue":6,"checked":2,"changed":0,"open":0}]'
 [ "$_rc" -eq 0 ] && silent && ok "a closed one and one without the label are left" || no "a closed one and one without the label are left" "exit $_rc: $_err"
 
 issue 5 open mapping
-for bad in '[{"issue":"5","checked":1,"changed":0}]' '[{"issue":5,"checked":1}]' '[{"issue":5,"checked":1.5,"changed":0}]' '[{"issue":-5,"checked":1,"changed":0}]'; do
+for bad in '[{"issue":"5","checked":1,"changed":0,"open":0}]' '[{"issue":5,"checked":1}]' '[{"issue":5,"checked":1.5,"changed":0,"open":0}]' '[{"issue":-5,"checked":1,"changed":0,"open":0}]'; do
   reports "$bad"
   [ "$_rc" -ne 0 ] && silent && ok "refused: $bad" || no "refused: $bad" "exit $_rc: $_err"
 done
@@ -119,7 +119,7 @@ reports ''
 [ "$_rc" -eq 0 ] && silent && ok "an export with no answers" || no "an export with no answers" "exit $_rc: $_err"
 
 printf '{"tag_name":"v2026.10.13","body":"content_hash: other"}\n' >"$STUB/release.json"
-reports '[{"issue":5,"checked":25,"changed":3}]'
+reports '[{"issue":5,"checked":25,"changed":3,"open":0}]'
 [ "$_rc" -eq 0 ] && silent && grep -q 'its answers wait' "$WORK/out" \
   && ok "answers wait for the release that carries them" || no "answers wait for the release that carries them" "exit $_rc: $_err"
 

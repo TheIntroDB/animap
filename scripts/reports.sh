@@ -17,22 +17,26 @@ reports_export_token=${ANIMAP_EXPORT_TOKEN:?set ANIMAP_EXPORT_TOKEN to a token t
 unset ANIMAP_EXPORT_TOKEN
 
 # answered prints a line for each report the export in $1/census.json
-# answers: the issue, how many matches were checked and how many changed.
+# answers: the issue, how many matches were checked, how many of them
+# changed and how many got no answer.
 # A record with anything but whole numbers there stops the run.
 answered() {
   jq -r '
-    .issues // [] | .[] | [.issue, .checked, .changed]
-    | if all(.[]; type == "number" and . >= 0 and . == floor) then @tsv else error("an issue answer is not three whole numbers") end' "$1/census.json"
+    .issues // [] | .[] | [.issue, .checked, .changed, .open]
+    | if all(.[]; type == "number" and . >= 0 and . == floor) then @tsv else error("an issue answer is not four whole numbers") end' "$1/census.json"
 }
 
-# comment writes the answer for $2 checked and $3 changed matches, in
-# release $1, to stdout. Its first line marks it, so no run answers twice.
+# comment writes the answer for $2 checked, $3 changed and $4 unanswered
+# matches, in release $1, to stdout. Its first line marks it, so no run answers twice.
 comment() {
   if [ "$2" -eq 0 ]; then
-    printf '<!-- animap: not found -->\nThank you for the report. The mapping does not know the anime or the episode this issue names. Please edit the issue. Under the heading Anime, give the address of the anime at AniList or AniDB, such as https://anilist.co/anime/21. Under the heading Episode, give its number, such as 12, or S1 for special 1, or remove what is there. A weekly run then reads it again.\n'
+    printf '<!-- animap: not found -->\nThank you for the report. The mapping does not know the anime or the episode this issue names. Please edit the issue. Under the heading Anime, give the address of the anime at AniList or AniDB, such as https://anilist.co/anime/21. Under the heading Episode, give its number at that site, such as 12, or S1 for special 1 at AniDB, or remove what is there. A weekly run then reads it again.\n'
     return
   fi
   printf '<!-- animap: checked -->\nThank you for the report. This anime was checked again. Matches checked: %d. Matches changed: %d. ' "$2" "$3"
+  if [ "$4" -gt 0 ]; then
+    printf 'Matches with no clear answer: %d. ' "$4"
+  fi
   if [ "$3" -eq 0 ]; then
     printf 'The file stays as it was. If a match is still wrong, leave a comment here with the episode and the page that shows it.\n'
   else
@@ -47,7 +51,7 @@ comment() {
 answer() {
   an_state=$(gh api "repos/${REPO}/issues/$1" --jq 'select(.state == "open" and .pull_request == null and any(.labels[]; .name == "mapping")) | .state_reason // "open"') || return 1
   [ -n "$an_state" ] || return 0
-  comment "$TAG" "$2" "$3" >"$WORK/comment.md" || return 1
+  comment "$TAG" "$2" "$3" "$4" >"$WORK/comment.md" || return 1
   an_mark=$(head -n 1 "$WORK/comment.md")
   an_said=$(gh api --paginate "repos/${REPO}/issues/$1/comments" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${an_mark}\"))) | .id") || return 1
   if [ -z "$an_said" ]; then
@@ -76,8 +80,8 @@ if ! jq -e --arg hash "content_hash: $hash" '.body | split("\n") | map(rtrimstr(
   exit 0
 fi
 failed=0
-while IFS="$(printf '\t')" read -r issue checked changed; do
-  if ! answer "$issue" "$checked" "$changed" </dev/null; then
+while IFS="$(printf '\t')" read -r issue checked changed open; do
+  if ! answer "$issue" "$checked" "$changed" "$open" </dev/null; then
     echo "reports: ERROR issue ${issue} was not answered, or not closed" >&2
     failed=1
   fi
