@@ -102,20 +102,14 @@ download() {
   echo "publish: downloaded ${EXPORT_REPO} ${dl_tag}"
 }
 
-# fetch_previous writes the latest release's animap.json and its
-# animap.json.sha256 into $1, which verify compares the export with. Any
-# answer but 200 stops the run, a 404 too: a run that compared with nothing
-# would publish an export the shrink guard never saw.
+# fetch_previous downloads the latest release's animap.json and
+# animap.json.sha256 into $1, which verify compares the export with. Its tag
+# is read once, so both are one release's. Any failure stops the run, no
+# release included: a run that compared with nothing would publish an export
+# the shrink guard never saw.
 fetch_previous() {
-  mkdir "$1"
-  for fp_url in "$LATEST_URL" "$LATEST_URL.sha256"; do
-    fp_code=$(curl --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --retry 3 -sSL \
-      -o "$1/${fp_url##*/}" -w '%{http_code}' "$fp_url" || true)
-    if [ "$fp_code" != 200 ]; then
-      echo "publish: ERROR reading ${fp_url} answered HTTP ${fp_code}" >&2
-      exit 1
-    fi
-  done
+  fp_tag=$(gh api "repos/${REPO}/releases/latest" --jq .tag_name)
+  gh release download "$fp_tag" --repo "$REPO" --pattern animap.json --pattern animap.json.sha256 --dir "$1"
 }
 
 # Print the jq filter $2 over GitHub API resource $1, or nothing when the
@@ -234,9 +228,11 @@ await_latest() {
 }
 
 release() {
-  rl_dir=$1
+  # What verify reads is the copy that is signed and released.
+  mkdir "$WORK/release"
+  cp "$1/animap.json" "$1/animap.json.sha256" "$WORK/release"
   fetch_previous "$WORK/previous"
-  set -- -in "$rl_dir/animap.json" -sidecar "$rl_dir/animap.json.sha256" \
+  set -- -in "$WORK/release/animap.json" -sidecar "$WORK/release/animap.json.sha256" \
     -previous "$WORK/previous/animap.json" -write-sidecar "$WORK/animap.json.sha256"
   if [ "$ACCEPT_SHRINK" = 1 ]; then
     set -- "$@" -accept-shrink
@@ -249,7 +245,7 @@ release() {
   ENTRIES=$(jq -r .census.entries "$WORK/stats.json")
   echo "publish: verified ${ENTRIES} AniList entries, content hash ${HASH}, previous release $(jq -r .previous "$WORK/stats.json")"
   if [ "$DRY_RUN" = 1 ]; then
-    cp "$rl_dir/animap.json" "$ROOT/animap.json"
+    cp "$WORK/release/animap.json" "$ROOT/animap.json"
   fi
   if [ "$(jq -r .changed "$WORK/stats.json")" != true ]; then
     echo "publish: content hash ${HASH} equals the latest release's, nothing to publish"
@@ -270,8 +266,6 @@ release() {
     exit 0
   fi
 
-  mkdir "$WORK/release"
-  cp "$rl_dir/animap.json" "$WORK/release/animap.json"
   cp "$WORK/animap.json.sha256" "$WORK/release/animap.json.sha256"
   cd "$WORK/release"
   cosign sign-blob --yes animap.json --bundle animap.json.sigstore.json

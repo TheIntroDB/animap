@@ -63,7 +63,6 @@ jobs:
           OVERRIDE: ${{ inputs.accept_shrink == true || inputs.accept_stale == true }}
           REASON: ${{ inputs.reason }}
         run: |
-          printf 'override: %s\nreason: %s\n' "$OVERRIDE" "$REASON"
           if [ "$OVERRIDE" = true ] && [ -z "$(printf '%s' "$REASON" | tr -d '[:space:]')" ]; then
             echo "::error::accept_shrink and accept_stale need a reason"
             exit 1

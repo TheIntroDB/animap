@@ -101,9 +101,9 @@ dry=(DRY_RUN=1 ANIMAP_EXPORT_TOKEN="$EXPORT_TOKEN" GH_TOKEN="$PUBLIC_TOKEN" GITH
 publish "${dry[@]}"
 want_log="gh api repos/cplieger/animap-source/releases/latest --jq .tag_name [export]
 gh release download export-2026-10-20 --repo cplieger/animap-source --pattern animap.json --pattern animap.json.sha256 --dir @WORK@/export --clobber [export]
-curl --proto =https --tlsv1.2 --connect-timeout 20 --max-time 120 --retry 3 -sSL -o @WORK@/previous/animap.json -w %{http_code} https://github.com/cplieger/animap/releases/latest/download/animap.json
-curl --proto =https --tlsv1.2 --connect-timeout 20 --max-time 120 --retry 3 -sSL -o @WORK@/previous/animap.json.sha256 -w %{http_code} https://github.com/cplieger/animap/releases/latest/download/animap.json.sha256
-go run ./cmd/animap verify -in @WORK@/export/animap.json -sidecar @WORK@/export/animap.json.sha256 -previous @WORK@/previous/animap.json -write-sidecar @WORK@/animap.json.sha256
+gh api repos/cplieger/animap/releases/latest --jq .tag_name [public]
+gh release download v2026.10.20 --repo cplieger/animap --pattern animap.json --pattern animap.json.sha256 --dir @WORK@/previous [public]
+go run ./cmd/animap verify -in @WORK@/release/animap.json -sidecar @WORK@/release/animap.json.sha256 -previous @WORK@/previous/animap.json -write-sidecar @WORK@/animap.json.sha256
 gh api repos/cplieger/animap/git/ref/tags/v2026.10.21 --jq .object.sha [public]"
 # mktemp -d names its directory tmp.XXXXXXXXXX under $TMPDIR, else /tmp.
 got_log=$(sed -E 's#[^ ]*/tmp\.[A-Za-z0-9]+#@WORK@#g' "$STUB_LOG")
@@ -129,7 +129,7 @@ publish "${dry[@]}" publish_export_token=inherited
 # --- 4. a dry run with ACCEPT_STALE ---------------------------------------------
 stale_export() { verdict earlier-shape true '["titles_dump is 20.0 days old","generated_at is 9.0 days old"]'; }
 BEFORE_PUBLISH=stale_export publish "${dry[@]}" ACCEPT_STALE=1 REASON=held
-[ "$_rc" -eq 0 ] && logged '^go run ./cmd/animap verify -in [^ ]+/export/animap.json -sidecar [^ ]+/export/animap.json.sha256 -previous [^ ]+/previous/animap.json -write-sidecar [^ ]+/animap.json.sha256 -accept-stale$' \
+[ "$_rc" -eq 0 ] && logged '^go run ./cmd/animap verify -in [^ ]+/release/animap.json -sidecar [^ ]+/release/animap.json.sha256 -previous [^ ]+/previous/animap.json -write-sidecar [^ ]+/animap.json.sha256 -accept-stale$' \
   && [[ "$_out" == *"publish: DRY RUN, would release v2026.10.21"* ]] \
   && grep -qx 'Published with a check overridden: held (titles_dump is 20.0 days old; generated_at is 9.0 days old)' "$WORK/out" \
   && [ ! -e "$STUB_DIR/created" ] && ! logged '^cosign ' \
@@ -230,10 +230,16 @@ publish "${dry[@]}"
 for gone in animap.json animap.json.sha256; do
   lost() { rm "$STUB_DIR/previous/$gone"; }
   BEFORE_PUBLISH=lost publish "${dry[@]}"
-  [ "$_rc" -eq 1 ] && [[ "$_err" == *"publish: ERROR reading https://github.com/cplieger/animap/releases/latest/download/$gone answered HTTP 404"* ]] && ! logged '^go ' \
-    && ok "a latest release without its $gone stops the run before verify" \
+  [ "$_rc" -eq 1 ] && [[ "$_err" == *"verify: open: no such file or directory"* ]] && ! logged '/git/ref/tags/' \
+    && ok "a latest release without its $gone stops the run in verify" \
     || no "a latest release without $gone" "rc=$_rc log=$_log err=$_err"
 done
+
+no_release() { rm "$STUB_DIR/latest-release"; }
+BEFORE_PUBLISH=no_release publish "${dry[@]}"
+[ "$_rc" -eq 1 ] && ! logged '^go ' && ! logged 'release download [^ ]* --repo cplieger/animap ' \
+  && ok "a latest release that cannot be read stops the run before verify" \
+  || no "no latest release" "rc=$_rc log=$_log err=$_err"
 
 # --- 7. the shell the local command line uses -----------------------------------
 if command -v dash >/dev/null 2>&1; then

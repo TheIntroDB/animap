@@ -94,9 +94,9 @@ To skip an unchanged download, compare the release tag `https://github.com/cplie
 
 A run stops before publishing when one of these checks fails, and the previous release stays the latest:
 
-- The download does not match its `.sha256` file, mapread refuses the file, or the file holds anything the format does not define.
+- The download does not match its `.sha256` file, mapread refuses the file, or its bytes are not the ones mapread writes for it, as when it holds a member the format does not define.
 - The latest release cannot be read or does not match its `.sha256` file.
-- The file or its AniDB title list is dated in the future.
+- The file is dated in the future, or its AniDB title list more than a day ahead.
 - The file was built more than 8 days ago, or its AniDB title list is more than 22 days old. The maintainer can accept an old file on a manual run, and the release notes then say so and why.
 - Any of six counts falls below 90% of the latest release, unless the maintainer accepts the drop on a manual run, and the release notes then say so and why. The six are AniList entries, AniList entries with parts, anime on TheTVDB, AniDB episodes on TheTVDB, AniDB episodes with a TMDB movie and AniDB episode ids. No manual run lets a count the latest release held fall to 0, or lets a count miss its fixed floor when there is no latest release of this shape.
 

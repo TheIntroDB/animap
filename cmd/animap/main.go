@@ -40,7 +40,7 @@ var (
 	errStale = errors.New("verify: the export is stale")
 	// errForeign keeps a member mapread would skip, such as a private one,
 	// out of a release.
-	errForeign = errors.New("the export is not the bytes mapread writes for it, so it holds something the format does not define")
+	errForeign = errors.New("the export is not the bytes mapread writes for it, so it may hold something the format does not define")
 )
 
 // What -previous held, as verdict.Previous names it.

@@ -174,6 +174,23 @@ func TestVerifyFreshness(t *testing.T) {
 	}
 }
 
+// An export from the future is refused even with -accept-stale, since it
+// would stay fresh past its age.
+func TestVerifyRefusesAnExportFromTheFuture(t *testing.T) {
+	prev := write(t, fresh(t))
+	doc := fresh(t)
+	for _, tc := range []struct {
+		built time.Time
+		says  string
+	}{{now, ""}, {now.Add(time.Second), "is in the future"}} {
+		doc.GeneratedAt = tc.built.Format(time.RFC3339)
+		_, err := verify(t, "-in", write(t, doc), "-previous", prev, "-accept-stale")
+		if (err == nil) != (tc.says == "") || err != nil && !strings.Contains(err.Error(), tc.says) {
+			t.Errorf("verify of an export built at %s = %v, want an error saying %q", doc.GeneratedAt, err, tc.says)
+		}
+	}
+}
+
 func TestVerifyBothStaleReasons(t *testing.T) {
 	noFloors(t)
 	doc := fresh(t)
@@ -280,8 +297,6 @@ func TestVerifyRefuses(t *testing.T) {
 	if err := os.WriteFile(unmatched+".sha256", mapread.Sidecar(sha256.Sum256([]byte("other"))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ahead := fresh(t)
-	ahead.GeneratedAt = now.Add(time.Hour).Format(time.RFC3339)
 	for name, tc := range map[string]struct {
 		want error
 		args []string
@@ -289,7 +304,6 @@ func TestVerifyRefuses(t *testing.T) {
 		"a top-level member the format lacks":     {errForeign, with(`{"version":2,`, `{"version":2,"private":1,`)},
 		"a row's member the format lacks":         {errForeign, with(`{"anidb_id":`, `{"private":"x","anidb_id":`)},
 		"a space":                                 {errForeign, with(`{"version":2,`, `{"version":2, `)},
-		"an export from the future, stale or not": {nil, []string{"-in", write(t, ahead), "-accept-stale"}},
 		"a missing previous release":              {os.ErrNotExist, []string{"-in", in, "-previous", filepath.Join(t.TempDir(), "absent.json")}},
 		"a previous release with another sidecar": {mapread.ErrChecksum, []string{"-in", in, "-previous", unmatched}},
 		"an export in the earlier shape":          {mapread.ErrVersion, []string{"-in", writeExport(t, earlier)}},

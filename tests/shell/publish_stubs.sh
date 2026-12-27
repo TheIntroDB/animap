@@ -97,6 +97,18 @@ case "$*" in
     [ "$token" = export ] && [ "$#" -eq 12 ] || exit 97
     cp "$STUB_DIR/export/animap.json" "$STUB_DIR/export/animap.json.sha256" "${11}"
     ;;
+  "api $public/releases/latest --jq .tag_name")
+    [ "$token" = public ] && [ -f "$STUB_DIR/latest-release" ] || {
+      echo 'gh: Not Found (HTTP 404)' >&2
+      exit 1
+    }
+    cat "$STUB_DIR/latest-release"
+    ;;
+  "release download v2026.10.20 --repo cplieger/animap --pattern animap.json --pattern animap.json.sha256 --dir "*)
+    [ "$token" = public ] && [ "$#" -eq 11 ] || exit 97
+    mkdir "${11}"
+    cp "$STUB_DIR"/previous/animap.json* "${11}"
+    ;;
   "api $public/git/ref/tags/"*" --jq .object.sha" | "api $public/releases/tags/"*" --jq .id")
     [ "$token" = public ] && [ "$#" -eq 4 ] || exit 97
     answer="$STUB_DIR/tags/$(basename "$2")-$4"
@@ -130,15 +142,7 @@ EOF
   cat >>"$STUB_DIR/bin/curl" <<'EOF'
 printf 'curl %s\n' "$*" >>"$STUB_LOG"
 latest=https://github.com/cplieger/animap/releases/latest/download/animap.json
-if [ "$#" -eq 15 ] && [ "$*" = "--proto =https --tlsv1.2 --connect-timeout 20 --max-time 120 --retry 3 -sSL -o ${12} -w %{http_code} ${15}" ] \
-  && { [ "${15}" = "$latest" ] || [ "${15}" = "$latest.sha256" ]; } && [ "${12##*/}" = "${15##*/}" ]; then
-  if [ -f "$STUB_DIR/previous/${12##*/}" ]; then
-    cp "$STUB_DIR/previous/${12##*/}" "${12}"
-    printf 200
-  else
-    printf 404
-  fi
-elif [ "$*" = "-sI -o /dev/null -w %{redirect_url} --connect-timeout 10 --max-time 20 $latest" ]; then
+if [ "$*" = "-sI -o /dev/null -w %{redirect_url} --connect-timeout 10 --max-time 20 $latest" ]; then
   printf 'https://github.com/cplieger/animap/releases/download/%s/animap.json' "$(cat "$STUB_DIR/created" 2>/dev/null)"
 else
   echo "stub curl: unexpected argv: $*" >&2
@@ -231,6 +235,7 @@ publish() {
   printf 'export-2026-10-20\n' >"$STUB_DIR/latest-export"
   printf '2026.10.21\n' >"$STUB_DIR/day"
   rm -f "$STUB_DIR/leaked" "$STUB_DIR/created" "$STUB_DIR/notes.created" "$STUB_DIR/sidecar."* "$STUB_DIR"/tags/* "$REPO_COPY/animap.json"
+  printf 'v2026.10.20\n' >"$STUB_DIR/latest-release"
   printf '{"version":2}\n' >"$STUB_DIR/previous/animap.json"
   (cd "$STUB_DIR/previous" && "$SHA256SUM" animap.json >animap.json.sha256)
   verdict earlier-shape true
