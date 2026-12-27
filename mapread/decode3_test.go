@@ -2,6 +2,9 @@ package mapread
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"reflect"
 	"testing"
@@ -53,5 +56,32 @@ func TestEncodeVersion3Example(t *testing.T) {
 	}
 	if got, err := Encode(doc); err != nil || !bytes.Equal(got, b) {
 		t.Errorf("Encode(Decode(example-v3.json)) = %s, %v; want the file", got, err)
+	}
+}
+
+// ContentHash of the version 3 example is the hash of its own members, less
+// generated_at and sources, in name order.
+func TestContentHashVersion3Example(t *testing.T) {
+	b, err := os.ReadFile("testdata/example-v3.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(b, &members); err != nil {
+		t.Fatal(err)
+	}
+	delete(members, "generated_at")
+	delete(members, "sources")
+	data, err := json.Marshal(members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	doc, err := Decode(bytes.NewReader(b), DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ContentHash(doc); err != nil || got != hex.EncodeToString(sum[:]) {
+		t.Errorf("ContentHash = %s, %v; want %x", got, err, sum)
 	}
 }
