@@ -1,0 +1,128 @@
+# Keeps this fork level with cplieger/animap: the code on main, and the
+# published data release. See FORK.md for why the release has to be re-created
+# here rather than linked.
+#
+# The release is what matters. `mapread` verifies that the release it is pointed
+# at was created by `github-actions[bot]` in that same repository, with an
+# `animap.json` and sidecar that account uploaded, so a consumer cannot simply
+# fetch upstream's asset URL: it must be a release of the repository it reads.
+# Re-uploading here under the same tag, from the same verified bytes, is what
+# makes TheIntroDB/animap a drop-in source.
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: cplieger/animap
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      # A public repository's scheduled workflows are disabled after 60 days
+      # without activity (GitHub's documented behaviour), and a fork can go that
+      # long without a commit. Upstream does the same for its publish workflow.
+      - name: Keepalive (reset the 60-day scheduled-workflow timer)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/sync-upstream.yml/enable"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream into main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM}.git" 2>/dev/null || true
+          git fetch --no-tags upstream main
+          # Tags come along too: the release below is created against the
+          # upstream tag, so the tag has to exist in this repository.
+          git fetch upstream "+refs/tags/*:refs/tags/*" || true
+
+          head=$(git rev-parse upstream/main)
+          if git merge-base --is-ancestor "$head" HEAD; then
+            echo "main already contains upstream/main at ${head}"
+          else
+            git merge --no-edit -m "chore(sync): merge upstream ${UPSTREAM}@${head:0:7}" upstream/main
+            git push origin HEAD:main
+          fi
+
+          # Only tags that do not already exist are new, and they point at
+          # commits that are now ancestors of main.
+          git push origin "refs/tags/*:refs/tags/*" 2>/dev/null || echo "no new tags to push"
+
+      - name: Mirror the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --repo "$UPSTREAM" --json tagName --jq .tagName)
+          : "${tag:?could not read the upstream tag}"
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "${tag} is already mirrored here; nothing to do"
+            exit 0
+          fi
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          gh release download "$tag" --repo "$UPSTREAM" --dir . --pattern 'animap.json*'
+
+          # The sidecar is the file upstream publishes; the record's digest is
+          # what GitHub itself stored for the asset. Both must agree with the
+          # bytes, so neither a truncated download nor a swapped asset gets in.
+          sha256sum -c animap.json.sha256
+          sidecar=$(cut -d' ' -f1 animap.json.sha256)
+          record=$(gh api "repos/${UPSTREAM}/releases/tags/${tag}" \
+            --jq '.assets[] | select(.name == "animap.json") | .digest')
+          if [ "sha256:${sidecar}" != "$record" ]; then
+            echo "::error::downloaded animap.json (${sidecar}) is not the asset the release record names (${record})"
+            exit 1
+          fi
+          echo "verified ${tag}: sha256 ${sidecar}"
+
+          # Upstream's notes carry the content hash, the revision and the
+          # licence notice. They are mirrored verbatim, and the line naming the
+          # upstream release is appended rather than woven in, so a reader can
+          # tell upstream's words from this fork's.
+          gh release view "$tag" --repo "$UPSTREAM" --json body --jq .body >notes.md
+          {
+            printf '\n---\n\n'
+            printf 'Mirrored from https://github.com/%s/releases/tag/%s into %s. ' "$UPSTREAM" "$tag" "$GITHUB_REPOSITORY"
+            printf 'The files are byte-identical to that release, verified against its `animap.json.sha256` sidecar and the sha256 digest GitHub recorded for the asset.\n'
+          } >>notes.md
+
+          gh release create "$tag" \
+            animap.json animap.json.sha256 animap.json.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$tag" \
+            --latest \
+            --verify-tag \
+            --notes-file notes.md
+
+      - name: Confirm the release the reader will see
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tagName)
+          upstream=$(gh api "repos/${UPSTREAM}/releases/latest" --jq .tagName)
+          echo "latest here: ${latest}; latest upstream: ${upstream}"
+          test "$latest" = "$upstream"
