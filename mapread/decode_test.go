@@ -462,6 +462,7 @@ func TestDecodeErrorClasses(t *testing.T) {
 		{name: "a cut after version's comma", r: strings.NewReader(`{"version":2,`), says: "version: document truncated"},
 		{name: "a cut inside a version it does not read", r: strings.NewReader(`{"version":1`), says: "version: document truncated"},
 		{name: "a cut after the last row the limit allows", r: strings.NewReader(oneRow), lim: Limits{MaxRows: 1}, says: "anime: document truncated"},
+		{name: "a cut inside the first row over the limit", r: strings.NewReader(oneRow + `,{"anidb_id`), lim: Limits{MaxRows: 1}, says: "anime: document truncated"},
 		{name: "a read error after the last row the limit allows", r: failing(oneRow + ","), lim: Limits{MaxRows: 1}, says: "anime: " + io.ErrClosedPipe.Error()},
 		{name: "a cut after sources", r: strings.NewReader(cutAfter(`"sources"`)), says: "sources: document truncated"},
 		{name: "a cut inside a row", r: strings.NewReader(cutAfter(`"anime":[{"anidb_id":1,`)), says: "anime[0]: document truncated"},
@@ -471,6 +472,7 @@ func TestDecodeErrorClasses(t *testing.T) {
 		{name: "a read error mid-document", r: failing(cutAfter(`"mapping":{`)), says: "sources: " + io.ErrClosedPipe.Error()},
 		{name: "a read error that wraps io.EOF", r: io.MultiReader(strings.NewReader(cutAfter(`"mapping":{`)), iotest.ErrReader(wrapped)), says: "sources: body: EOF"},
 		{name: "a read error that wraps io.EOF after the document", r: io.MultiReader(strings.NewReader(good), iotest.ErrReader(wrapped)), says: "after the document: body: EOF"},
+		{name: "a read error with the document's last bytes", r: &lastReader{b: good, err: wrapped}, says: "after the document: body: EOF"},
 		{name: "a read error after the document", r: failing(good), says: "after the document: " + io.ErrClosedPipe.Error()},
 		{name: "an empty object", r: strings.NewReader("{}"), want: ErrNotDocument, says: "document is empty"},
 		{name: "version alone", r: strings.NewReader(`{"version":2}`), want: ErrNotDocument, says: "a member of [generated_at sources attribution anime entries] is missing"},
@@ -632,6 +634,24 @@ func TestDecodeErrorsQuoteNothing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lastReader returns b and err in one read, then io.EOF.
+type lastReader struct {
+	err error
+	b   string
+}
+
+func (l *lastReader) Read(p []byte) (int, error) {
+	n := copy(p, l.b)
+	l.b = l.b[n:]
+	switch {
+	case n == 0:
+		return 0, io.EOF
+	case l.b == "":
+		return n, l.err
+	}
+	return n, nil
 }
 
 // chunkReader reads b at most n bytes at a time.

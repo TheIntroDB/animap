@@ -106,6 +106,10 @@ type capReader struct {
 }
 
 func (c *capReader) Read(p []byte) (int, error) {
+	if c.readErr != nil {
+		// jsontext drops an error that came with bytes.
+		return 0, c.readErr
+	}
 	if c.left <= 0 {
 		var probe [1]byte
 		n, err := c.r.Read(probe[:])
@@ -529,7 +533,7 @@ func table[T any](d *decoder, name string, row func(*walker, *T) error) ([]T, er
 	out := []T{}
 	for i := 0; d.dec.more(); i++ {
 		if i == d.lim.MaxRows {
-			if err := d.dec.pending(); err != nil {
+			if err := d.dec.SkipValue(); err != nil {
 				return nil, d.stream(name, err)
 			}
 			return nil, fmt.Errorf("%w: %s has more than %d rows", ErrTooLarge, name, d.lim.MaxRows)
