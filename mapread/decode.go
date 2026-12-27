@@ -755,6 +755,18 @@ func (w *walker) kind(what string, dst *Kind) error {
 	return nil
 }
 
+func (w *walker) share(what string, dst *Share) error {
+	var s string
+	if err := w.str(what, &s); err != nil {
+		return err
+	}
+	*dst = Share(s)
+	if *dst != SharePart && *dst != ShareRepeat {
+		return fmt.Errorf("%s is not part or repeat", what)
+	}
+	return nil
+}
+
 func (w *walker) typ(what string, dst *string) error {
 	if err := w.str(what, dst); err != nil {
 		return err
@@ -859,6 +871,8 @@ func (w *walker) run(what string, r *Run) error {
 		return fmt.Errorf("%s starts at %d after its end %d", what, r.Start, r.End)
 	case r.AniDBEpisodeIDs != nil && len(r.AniDBEpisodeIDs) != r.End-r.Start+1:
 		return fmt.Errorf("%s has %d AniDB episode ids for %d episodes", what, len(r.AniDBEpisodeIDs), r.End-r.Start+1)
+	case r.TMDBMoviesShare != "" && r.TMDBMovies == nil:
+		return fmt.Errorf("%s has tmdb_movies_share and no tmdb_movies", what)
 	}
 	return targetSpans(what, r)
 }
@@ -887,6 +901,8 @@ func (w *walker) runMember(what string, r *Run, key string) (bool, error) {
 		})
 	case "tmdb_movies":
 		return true, w.ascendingInts(what+".tmdb_movies", &r.TMDBMovies)
+	case "tmdb_movies_share":
+		return w.only3(what+".tmdb_movies_share", func() error { return w.share(what+".tmdb_movies_share", &r.TMDBMoviesShare) })
 	}
 	return false, nil
 }
@@ -966,7 +982,7 @@ func (w *walker) episodeIDs(what string, dst *[]int) error {
 }
 
 // targets reads a run's TVDB targets, each with its season and episode, and
-// an optional series, episode_ids and default.
+// an optional series, episode_ids, default and share.
 func (w *walker) targets(what string, dst *[]Target) error {
 	_, err := w.array(what, func(i int) error {
 		at := fmt.Sprintf("%s[%d]", what, i)
@@ -983,6 +999,8 @@ func (w *walker) targets(what string, dst *[]Target) error {
 				return true, w.episodeIDs(at+".episode_ids", &t.EpisodeIDs)
 			case "default":
 				return true, w.isTrue(at+".default", &t.Default)
+			case "share":
+				return w.only3(at+".share", func() error { return w.share(at+".share", &t.Share) })
 			}
 			return false, nil
 		})

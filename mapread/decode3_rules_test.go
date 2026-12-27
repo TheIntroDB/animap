@@ -201,6 +201,10 @@ func TestDecodeVersion3Refuses(t *testing.T) {
 		{"14: a record twice in the official order", `{"season":1,"ids":[7001],"episodes":3}],"episodes":[{"season":0,"episode":1,"episode_ids":[9000]},{"season":1,"episode":1,"episode_ids":[9001,9002,9003]}`, `{"season":1,"ids":[7001],"episodes":4}],"episodes":[{"season":0,"episode":1,"episode_ids":[9000]},{"season":1,"episode":1,"episode_ids":[9001,9002,9003,9001]}`, ErrInvalid, "orders[0]: episodes[1]: record 9001 sits twice in the official order"},
 		{"14: a record in two rows", ex3Row600, live600, ErrInvalid, "tvdb[1]: orders[0].episodes[0].episode_ids[1]: record 9001 is also in series 500"},
 
+		{"17: a share of another word", ex3TVDB1, `"tvdb":[{"season":1,"episode":1,"episode_ids":[9001],"share":"half"}]`, ErrInvalid, "episodes[0].tvdb[0].share is not part or repeat"},
+		{"17: an empty share", ex3TVDB1, `"tvdb":[{"season":1,"episode":1,"episode_ids":[9001],"share":""}]`, ErrInvalid, "episodes[0].tvdb[0].share is not part or repeat"},
+		{"17: a share of a movie of another word", ex3TMDB1, `"tmdb_movies":[30],"tmdb_movies_share":"whole"`, ErrInvalid, "episodes[0].tmdb_movies_share is not part or repeat"},
+		{"17: a share of a movie and no movie", ex3TMDB1, `"tmdb_movies_share":"part"`, ErrInvalid, "episodes[0] has tmdb_movies_share and no tmdb_movies"},
 		{"15: a record not in the official order", ex3TVDB1, `"tvdb":[{"season":1,"episode":1,"episode_ids":[9101]}]`, ErrInvalid, "episodes[0].tvdb[0]: record 9101 is not in series 500's official order"},
 		{"15: a record at another slot than the target's", ex3TVDB1, `"tvdb":[{"season":1,"episode":2,"episode_ids":[9001]}]`, ErrInvalid, "episodes[0].tvdb[0]: record 9001 is at the official slot S1E1, not S1E2"},
 		{"15: a record in another season than the target's", ex3TVDB1, `"tvdb":[{"season":2,"episode":1,"episode_ids":[9001]}]`, ErrInvalid, "episodes[0].tvdb[0]: record 9001 is at the official slot S1E1, not S2E1"},

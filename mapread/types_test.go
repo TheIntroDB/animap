@@ -77,6 +77,12 @@ func TestRunExtendedBy(t *testing.T) {
 	if withIDsRun.ExtendedBy(&Run{Kind: Regular, Start: 2, End: 2, TVDB: targets(at(1, 2))}) {
 		t.Error("ExtendedBy of a run with TVDB episode ids by one without = true, want false")
 	}
+	film := Run{Kind: Regular, Start: 1, End: 1, TMDBMovies: []int{30}, TMDBMoviesShare: SharePart}
+	for share, want := range map[Share]bool{SharePart: true, ShareRepeat: false, "": false} {
+		if got := film.ExtendedBy(&Run{Kind: Regular, Start: 2, End: 2, TMDBMovies: []int{30}, TMDBMoviesShare: share}); got != want {
+			t.Errorf("ExtendedBy of a part of a film and its share %q = %t, want %t", share, got, want)
+		}
+	}
 	unstated := Run{Kind: Other, Start: 1, End: 1}
 	if !unstated.ExtendedBy(&Run{Kind: Other, Start: 2, End: 2}) {
 		t.Error("ExtendedBy of two runs stating nothing = false, want true")
@@ -109,6 +115,7 @@ func TestRunExtendedByVersion3(t *testing.T) {
 	}{
 		{"the next slot and episode on every member", next(targets(record(2, 9002)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), true},
 		{"a target with ids at another slot", next(targets(record(3, 9003)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), false},
+		{"a target of another share", next(targets(Target{Season: 1, Episode: 2, EpisodeIDs: []int{9002}, Share: SharePart}), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), false},
 		{"a target with no ids at the next slot", next(targets(at(1, 2)), tmdb(onShow(0, 1, 2, 50002)), only(0, 9102)), false},
 		{"a TMDB target on another show", next(targets(record(2, 9002)), tmdb(onShow(801, 1, 2, 50002)), only(0, 9102)), false},
 		{"a TMDB target on another season", next(targets(record(2, 9002)), tmdb(onShow(0, 2, 2, 50002)), only(0, 9102)), false},

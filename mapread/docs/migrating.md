@@ -2,13 +2,15 @@
 
 Each section below is one change that needs an edit in your code, newest first. To see the steps between the version you pin and the one you move to, run `git diff mapread/<old tag>..mapread/<new tag> -- mapread/docs/migrating.md` in a clone of this repository, for example `git diff mapread/v0.3.4-dev.1..mapread/v0.4.0-dev.3 -- mapread/docs/migrating.md`.
 
-## Version 3 targets keep their season and episode
+## Version 3 targets keep their season and episode, and mark parts and repeats
 
 In a version 3 file every `tvdb` target now has `season` and `episode`, whether or not it has `episode_ids`, as in version 2. No version 3 file has been published yet. `mapread/v0.6.0-dev.1` and `mapread/v0.7.0-dev.1` read an earlier form, in which a target with ids has neither, and refuse the published form with `ErrInvalid`.
 
 1. Move to this version before the first version 3 release, even if you already read version 3 with one of those two.
 2. Give `Refresher` a `BuildID` that changes with this update, or change the reader name you save with a refused release. `mapread.Version` is 3 before and after, so a saved refusal would otherwise still hold.
 3. Set `Season` and `Episode` beside `EpisodeIDs` wherever your code or a test builds a version 3 `Document`. `Decode` no longer fills them in, and refuses a target whose ids are at another place of the official order.
+4. Skip a `Landing` or `Placement` with a `Share` where your program wants the one file of a TVDB episode or movie. Version 3 marks an AniDB episode that is only a part or a repeat of the TVDB episode it lands on (`share`), or of its movie (`tmdb_movies_share`), and the lookups answer with it as with any other. On a version 2 file `Share` is always empty.
+5. Write `Target`, `Run`, `Placement`, `Landing` and `Episode` literals with field names, since those types gained a field.
 
 ## A broken file gets one answer
 
