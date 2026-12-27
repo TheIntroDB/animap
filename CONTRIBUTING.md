@@ -6,7 +6,7 @@ The [shared rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md
 
 The mapping is kept in a private database, not in this repository, so a correction is an issue rather than a pull request. Fill in [the form for a wrong match](https://github.com/cplieger/animap/issues/new?template=mapping.yml) with the address of the anime at AniList or AniDB, and the episode if you know it.
 
-The weekly run reads the address and the episode and checks those matches again. When it is done, a comment says how many it checked and how many changed, and the issue is closed. That takes one to three weeks. The run takes up to three reports from each person a week, and the others wait for the next week.
+A weekly run reads the address and the episode and checks those matches again. When it is done, a comment says how many it checked and how many changed, and the issue is closed. That takes one to five weeks. A run takes up to three reports from each person, and the others wait for the next run.
 
 An app can link to the form with the fields filled in, for example `https://github.com/cplieger/animap/issues/new?template=mapping.yml&anime=https://anilist.co/anime/21&episode=4`.
 

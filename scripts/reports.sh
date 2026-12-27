@@ -29,7 +29,7 @@ answered() {
 # release $1, to stdout. Its first line marks it, so no run answers twice.
 comment() {
   if [ "$2" -eq 0 ]; then
-    printf '<!-- animap: not found -->\nThank you for the report. The mapping has no anime at the address this issue names, or the issue names none. Please edit it and give the address of the anime at AniList or AniDB, such as https://anilist.co/anime/21. The next weekly run reads it again.\n'
+    printf '<!-- animap: not found -->\nThank you for the report. The mapping does not know the anime or the episode this issue names. Please edit the issue. Under the heading Anime, give the address of the anime at AniList or AniDB, such as https://anilist.co/anime/21. Under the heading Episode, give its number, such as 12, or S1 for special 1, or remove what is there. A weekly run then reads it again.\n'
     return
   fi
   printf '<!-- animap: checked -->\nThank you for the report. This anime was checked again. Matches checked: %d. Matches changed: %d. ' "$2" "$3"
@@ -41,21 +41,22 @@ comment() {
 }
 
 # answer comments on issue $1 as comment writes it, once, and closes it when
-# its matches were checked. An issue closed or without the label is left.
+# its matches were checked. An issue closed or without the label is left, and
+# so is an answered one somebody opened again. It runs without errexit, so
+# each step returns by itself.
 answer() {
-  an_open=$(gh api "repos/${REPO}/issues/$1" --jq 'select(.state == "open" and .pull_request == null and any(.labels[]; .name == "mapping")) | .number')
-  [ -n "$an_open" ] || return 0
-  comment "$TAG" "$2" "$3" >"$WORK/comment.md"
+  an_state=$(gh api "repos/${REPO}/issues/$1" --jq 'select(.state == "open" and .pull_request == null and any(.labels[]; .name == "mapping")) | .state_reason // "open"') || return 1
+  [ -n "$an_state" ] || return 0
+  comment "$TAG" "$2" "$3" >"$WORK/comment.md" || return 1
   an_mark=$(head -n 1 "$WORK/comment.md")
-  an_said=$(gh api --paginate "repos/${REPO}/issues/$1/comments" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${an_mark}\"))) | .id")
-  if [ -n "$an_said" ]; then
-    return 0
+  an_said=$(gh api --paginate "repos/${REPO}/issues/$1/comments" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${an_mark}\"))) | .id") || return 1
+  if [ -z "$an_said" ]; then
+    gh issue comment "$1" --repo "$REPO" --body-file "$WORK/comment.md" >/dev/null || return 1
+    echo "reports: answered issue $1 (checked $2, changed $3)"
   fi
-  gh issue comment "$1" --repo "$REPO" --body-file "$WORK/comment.md" >/dev/null
-  if [ "$2" -gt 0 ]; then
-    gh issue close "$1" --repo "$REPO" --reason completed >/dev/null
+  if [ "$2" -gt 0 ] && [ "$an_state" != reopened ]; then
+    gh issue close "$1" --repo "$REPO" --reason completed >/dev/null || return 1
   fi
-  echo "reports: answered issue $1 (checked $2, changed $3)"
 }
 
 WORK=$(mktemp -d)
@@ -74,6 +75,11 @@ if ! jq -e --arg hash "content_hash: $hash" '.body | split("\n") | map(rtrimstr(
   echo "reports: ${TAG} is not made from ${tag}, so its answers wait"
   exit 0
 fi
+failed=0
 while IFS="$(printf '\t')" read -r issue checked changed; do
-  answer "$issue" "$checked" "$changed" </dev/null
+  if ! answer "$issue" "$checked" "$changed" </dev/null; then
+    echo "reports: ERROR issue ${issue} was not answered, or not closed" >&2
+    failed=1
+  fi
 done <"$WORK/answers.tsv"
+exit "$failed"

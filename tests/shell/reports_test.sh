@@ -46,9 +46,10 @@ chmod +x "$STUB/bin/gh"
 
 HASH=$(printf '%064d' 0 | tr 0 a)
 
-# issue N STATE LABEL: public issue N as the API gives it, with no comment.
+# issue N STATE LABEL [REASON]: public issue N as the API gives it, with no
+# comment, REASON why it is in STATE.
 issue() {
-  printf '{"number":%s,"state":"%s","labels":[{"name":"bug"},{"name":"%s"}],"body":"$(touch %s/ran)"}\n' "$1" "$2" "$3" "$STUB" >"$STUB/issue-$1.json"
+  printf '{"number":%s,"state":"%s","state_reason":'"${4:-null}"',"labels":[{"name":"bug"},{"name":"%s"}],"body":"$(touch %s/ran)"}\n' "$1" "$2" "$3" "$STUB" >"$STUB/issue-$1.json"
   printf '[]\n' >"$STUB/comments-$1.json"
 }
 
@@ -75,7 +76,7 @@ said 5 'Matches checked: 25\. Matches changed: 3\. \[Release v2026\.10\.20\]\(ht
   && ok "a changed one names the release and is closed" || no "a changed one names the release and is closed" "$(cat "$STUB/said-5")"
 said 6 'Matches checked: 2\. Matches changed: 0\. The file stays as it was' && [ -f "$STUB/closed-6" ] \
   && ok "an unchanged one is closed" || no "an unchanged one is closed" "$(cat "$STUB/said-6")"
-said 7 'no anime at the address' && [ ! -f "$STUB/closed-7" ] \
+said 7 'does not know the anime or the episode' && [ ! -f "$STUB/closed-7" ] \
   && ok "one with no anime stays open" || no "one with no anime stays open" "$(cat "$STUB/said-7")"
 [ ! -e "$STUB/ran" ] && ok "an issue's text is never run" || no "an issue's text is never run" ""
 
@@ -86,12 +87,24 @@ printf "$mine" '<!-- animap: checked -->' >"$STUB/comments-5.json"
 printf "$mine" '<!-- animap: not found -->' >"$STUB/comments-6.json"
 printf '[{"id":1,"user":{"login":"someone"},"body":"<!-- animap: checked -->"}]\n' >"$STUB/comments-7.json"
 reports '[{"issue":5,"checked":25,"changed":3},{"issue":6,"checked":2,"changed":0},{"issue":7,"checked":2,"changed":0}]'
-[ "$_rc" -eq 0 ] && [ ! -f "$STUB/said-5" ] && [ ! -f "$STUB/closed-5" ] \
-  && ok "one already answered is left" || no "one already answered is left" "exit $_rc: $_err"
+[ "$_rc" -eq 0 ] && [ ! -f "$STUB/said-5" ] && [ -f "$STUB/closed-5" ] \
+  && ok "one answered and not closed is closed without a second comment" || no "one answered and not closed is closed without a second comment" "exit $_rc: $_err"
 [ -f "$STUB/closed-6" ] && ok "one that names its anime at last is answered" || no "one that names its anime at last is answered" "$_err"
 [ -f "$STUB/closed-7" ] && ok "a person's copy of the mark counts for nothing" || no "a person's copy of the mark counts for nothing" "$_err"
 
-issue 5 closed mapping
+issue 5 open mapping '"reopened"'
+# shellcheck disable=SC2059
+printf "$mine" '<!-- animap: checked -->' >"$STUB/comments-5.json"
+reports '[{"issue":5,"checked":25,"changed":3}]'
+[ "$_rc" -eq 0 ] && silent && ok "an answered one opened again is left" || no "an answered one opened again is left" "exit $_rc: $_err"
+
+issue 5 open mapping
+rm "$STUB/issue-6.json"
+reports '[{"issue":6,"checked":2,"changed":0},{"issue":5,"checked":25,"changed":3}]'
+[ "$_rc" -ne 0 ] && [ -f "$STUB/closed-5" ] && printf '%s' "$_err" | grep -q 'issue 6 was not answered' \
+  && ok "one that fails is named and stops no other" || no "one that fails is named and stops no other" "exit $_rc: $_err"
+
+issue 5 closed mapping '"completed"'
 issue 6 open question
 reports '[{"issue":5,"checked":25,"changed":3},{"issue":6,"checked":2,"changed":0}]'
 [ "$_rc" -eq 0 ] && silent && ok "a closed one and one without the label are left" || no "a closed one and one without the label are left" "exit $_rc: $_err"

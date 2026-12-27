@@ -7,7 +7,7 @@ body:
     id: anime
     attributes:
       label: Anime
-      description: The address of the anime at AniList or AniDB. The next weekly run reads it and checks the matches of this anime again.
+      description: The address of the anime at AniList or AniDB. A weekly run reads it and checks the matches of this anime again.
       placeholder: https://anilist.co/anime/21
     validations:
       required: true
@@ -15,7 +15,7 @@ body:
     id: episode
     attributes:
       label: Episode
-      description: The number of the wrong episode at that site, such as 12, or S1 for special 1 at AniDB. Leave it empty if you do not know it or more than one is wrong.
+      description: The number of the wrong episode at that site, such as 12, or S1 for special 1 at AniDB. Leave it empty if you do not know the number, or if more than one episode is wrong.
       placeholder: "12"
     validations:
       required: false
