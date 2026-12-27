@@ -45,10 +45,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          # The job pushes with gh's credential helper (setup-git below) rather than
+          # leaving a token in .git/config, which the workflow audit flags as
+          # artipacked.
+          persist-credentials: false
 
       - name: Merge upstream into main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh auth setup-git
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream "https://github.com/${UPSTREAM}.git" 2>/dev/null || true
@@ -108,7 +115,7 @@ jobs:
           {
             printf '\n---\n\n'
             printf 'Mirrored from https://github.com/%s/releases/tag/%s into %s. ' "$UPSTREAM" "$tag" "$GITHUB_REPOSITORY"
-            printf 'The files are byte-identical to that release, verified against its `animap.json.sha256` sidecar and the sha256 digest GitHub recorded for the asset.\n'
+            printf "The files are byte-identical to that release, verified against its \`animap.json.sha256\` sidecar and the sha256 digest GitHub recorded for the asset.\n"
           } >>notes.md
 
           gh release create "$tag" \
