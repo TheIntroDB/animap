@@ -73,8 +73,8 @@ write_wrappers() {
 }
 
 verdict() {
-  printf '{"content_hash":"%s","previous":"%s","changed":%s,%s"generated_at":"2026-10-20T08:30:00Z","revision":"rev-1","titles_dump":"2026-10-19","notice":"the notice","census":{"entries":21000,"entries_with_parts":13000,"rows_on_tvdb":7000,"episodes_on_tvdb":140000,"episodes_with_movies":2900,"anidb_episode_ids":290000}}\n' \
-    "$HASH" "$1" "$2" "${3:+\"stale\":$3,}${4:+\"shrunk\":\"$4\",}" >"$STUB_DIR/verdict.json"
+  printf '{"content_hash":"%s","previous":"%s","changed":%s,%s"generated_at":"2026-10-20T08:30:00Z","revision":"rev-1","titles_dump":"2026-10-19","notice":"the notice","census":{"entries":21000,"entries_with_parts":13000,"rows_on_tvdb":7000,"episodes_on_tvdb":140000,"episodes_with_movies":2900,"anidb_episode_ids":290000,"tvdb_episode_ids":142000}}\n' \
+    "$HASH" "$1" "$2" "${3:+\"stale\":$3,}${4:+\"shrunk\":true,\"previous_census\":$4,}" >"$STUB_DIR/verdict.json"
 }
 
 write_stubs() {

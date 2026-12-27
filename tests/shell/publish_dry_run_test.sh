@@ -114,7 +114,7 @@ got_log=$(sed -E 's#[^ ]*/tmp\.[A-Za-z0-9]+#@WORK@#g' "$STUB_LOG")
   && ok "no command the dry run spawns but gh, under GH_TOKEN, sees the export token, dirname included" \
   || no "export token leaked" "rc=$_rc leaked=$(cat "$STUB_DIR/leaked" 2>/dev/null) err=$_err"
 [[ "$_out" == *"publish: DRY RUN, would release v2026.10.21 at $SHA; artifact at ./animap.json; the notes:"* ]] \
-  && [[ "$_out" == *"content_hash: $HASH"*"revision: rev-1"*"titles_dump: 2026-10-19"*"AniList entries: 21000."*"the notice"*"Verify the download:"* ]] \
+  && [[ "$_out" == *"content_hash: $HASH"*"revision: rev-1"*"titles_dump: 2026-10-19"*"AniList entries: 21000."*"TVDB episode ids: 142000."*"the notice"*"Verify the download:"* ]] \
   && [[ "$_out" != *"check overridden"* ]] \
   && cmp -s "$REPO_COPY/animap.json" "$STUB_DIR/export/animap.json" \
   && [ ! -e "$STUB_DIR/created" ] && ! logged '^cosign ' && ! logged '/git/refs ' \
@@ -157,10 +157,12 @@ publish "${dry[@]}" ACCEPT_SHRINK=true ACCEPT_STALE=true REASON=x
   && ok "ACCEPT_SHRINK=true passes -accept-shrink" \
   || no "ACCEPT_SHRINK" "rc=$_rc log=$_log err=$_err"
 
-shrunk_export() { verdict comparable true '' 'entries fell from 9 to 5'; }
+shrunk_export() {
+  verdict comparable true '["generated_at is 9.0 days old"]' '{"entries":42000,"entries_with_parts":13000,"rows_on_tvdb":7001,"episodes_on_tvdb":1,"episodes_with_movies":2900,"anidb_episode_ids":290000,"tvdb_episode_ids":300000}'
+}
 BEFORE_PUBLISH=shrunk_export publish "${dry[@]}" ACCEPT_SHRINK=1 REASON="a duplicate source left"
-[ "$_rc" -eq 0 ] && grep -qx 'Published with a check overridden: a duplicate source left (entries fell from 9 to 5)' "$WORK/out" \
-  && ok "the notes of a release that shrank give the reason and what fell" \
+[ "$_rc" -eq 0 ] && grep -qx 'Published with a check overridden: a duplicate source left (entries fell from 42000 to 21000; rows_on_tvdb fell from 7001 to 7000; tvdb_episode_ids fell from 300000 to 142000; generated_at is 9.0 days old)' "$WORK/out" \
+  && ok "the notes of a release that shrank give the reason and every count that fell" \
   || no "ACCEPT_SHRINK notes" "rc=$_rc out=$_out err=$_err"
 
 # --- 5. which export --------------------------------------------------------------

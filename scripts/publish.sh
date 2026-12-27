@@ -173,10 +173,13 @@ write_notes() {
     "revision: \(.revision)",
     "titles_dump: \(.titles_dump)",
     "",
-    "AniList entries: \(.census.entries). AniList entries with AniDB parts: \(.census.entries_with_parts). Anime on TVDB: \(.census.rows_on_tvdb). AniDB episodes on TVDB: \(.census.episodes_on_tvdb). AniDB episodes with a TMDB movie: \(.census.episodes_with_movies). AniDB episode ids: \(.census.anidb_episode_ids).",
+    "AniList entries: \(.census.entries). AniList entries with AniDB parts: \(.census.entries_with_parts). Anime on TVDB: \(.census.rows_on_tvdb). AniDB episodes on TVDB: \(.census.episodes_on_tvdb). AniDB episodes with a TMDB movie: \(.census.episodes_with_movies). AniDB episode ids: \(.census.anidb_episode_ids). TVDB episode ids: \(.census.tvdb_episode_ids).",
     ""' "$1"
-  # verify lists what was out of bound only when an override let it pass.
-  wn_passed=$(jq -r '[.shrunk // empty, (.stale // [])[]] | join("; ")' "$1")
+  # verify says what was out of bound only when an override let it pass. Its
+  # shrunk stands for one count or more, so each count that fell is listed.
+  wn_passed=$(jq -r '
+    [(select(.shrunk) | .census as $now | .previous_census | to_entries[] | select($now[.key] < .value) | "\(.key) fell from \(.value) to \($now[.key])"),
+      (.stale // [])[]] | join("; ")' "$1")
   if [ -n "$wn_passed" ]; then
     printf 'Published with a check overridden: %s (%s)\n\n' "$REASON" "$wn_passed"
   fi

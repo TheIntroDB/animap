@@ -19,7 +19,7 @@ The file is built with `mapread`'s encoder, so a format change reaches the file 
 
 ## Checks
 
-Pull request CI never reads the published export. Before you merge a change to a path that starts the [publish workflow](.github/workflows/publish.yaml), run a dry run from the repository root with Go, `curl`, `jq` and an authenticated `gh` CLI:
+Pull request CI never reads the published export. Before you merge a change to a path that starts the [publish workflow](.github/workflows/publish.yaml), run a dry run from the repository root with Go, `jq` and an authenticated `gh` CLI:
 
 ```sh
 DRY_RUN=1 ANIMAP_EXPORT_TOKEN=<token> sh scripts/publish.sh

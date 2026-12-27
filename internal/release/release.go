@@ -15,7 +15,7 @@ import (
 // of the census of the 2026-10-20 export.
 var Floors = mapread.Census{
 	Entries: 10000, EntriesWithParts: 6500, RowsOnTVDB: 3500,
-	EpisodesOnTVDB: 70000, EpisodesWithMovies: 1400, AniDBEpisodeIDs: 145000,
+	EpisodesOnTVDB: 70000, EpisodesWithMovies: 1400, AniDBEpisodeIDs: 145000, TVDBEpisodeIDs: 70000,
 }
 
 const (

@@ -89,10 +89,11 @@ type verdict struct {
 	Revision       string          `json:"revision"`
 	TitlesDump     string          `json:"titles_dump"`
 	Notice         string          `json:"notice"`
-	Shrunk         string          `json:"shrunk,omitempty"`
 	Stale          []string        `json:"stale,omitempty"`
 	Census         mapread.Census  `json:"census"`
 	Changed        bool            `json:"changed"`
+	// Shrunk: only -accept-shrink let the census pass.
+	Shrunk bool `json:"shrunk,omitempty"`
 }
 
 func runVerify(args []string, stdout io.Writer, log *slog.Logger, now time.Time) error {
@@ -167,10 +168,11 @@ func compare(prevPath string, acceptShrink bool, v *verdict) error {
 	}
 	v.Changed = v.ContentHash != v.PreviousHash
 	if v.PreviousCensus != nil {
-		if shrunk := v.Census.CheckShrink(*v.PreviousCensus, false); acceptShrink && shrunk != nil {
-			v.Shrunk = strings.TrimPrefix(shrunk.Error(), mapread.ErrShrunk.Error()+": ")
+		v.Shrunk = acceptShrink && v.Census.CheckShrink(*v.PreviousCensus, false) != nil
+		if err = v.Census.CheckShrink(*v.PreviousCensus, acceptShrink); err != nil {
+			// err names the first count alone, and counts fall together.
+			err = fmt.Errorf("%w; from %+v to %+v", err, *v.PreviousCensus, v.Census)
 		}
-		err = v.Census.CheckShrink(*v.PreviousCensus, acceptShrink)
 	} else {
 		err = v.Census.CheckFloors(release.Floors)
 	}

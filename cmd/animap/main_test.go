@@ -244,11 +244,15 @@ func TestVerifyShrinkGuard(t *testing.T) {
 	if se, ok := errors.AsType[*mapread.ShrinkError](err); !ok || !errors.Is(err, mapread.ErrShrunk) || se.Population != "entries" || se.Floor || se.Extinct {
 		t.Errorf("verify on a shrink = %v, want ErrShrunk naming entries", err)
 	}
-	if v, err := verify(t, "-in", in, "-previous", prev, "-accept-shrink"); err != nil || !strings.HasPrefix(v.Shrunk, "entries fell from ") {
-		t.Errorf("verify on a shrink with -accept-shrink = %v, shrunk %q; want accepted, naming entries", err, v.Shrunk)
+	was, now := mapread.CensusOf(prevDoc), mapread.CensusOf(doc)
+	if all := fmt.Sprintf("from %+v to %+v", was, now); now.EntriesWithParts >= was.EntriesWithParts || !strings.Contains(err.Error(), all) {
+		t.Errorf("verify on a shrink of several counts = %v, want every count: %s", err, all)
 	}
-	if v, err := verify(t, "-in", prev, "-previous", prev, "-accept-shrink"); err != nil || v.Shrunk != "" {
-		t.Errorf("verify with nothing shrunk and -accept-shrink = %v, shrunk %q; want accepted, naming nothing", err, v.Shrunk)
+	if v, err := verify(t, "-in", in, "-previous", prev, "-accept-shrink"); err != nil || !v.Shrunk {
+		t.Errorf("verify on a shrink with -accept-shrink = %v, shrunk %t; want accepted as shrunk", err, v.Shrunk)
+	}
+	if v, err := verify(t, "-in", prev, "-previous", prev, "-accept-shrink"); err != nil || v.Shrunk {
+		t.Errorf("verify with nothing shrunk and -accept-shrink = %v, shrunk %t; want accepted as not shrunk", err, v.Shrunk)
 	}
 }
 
