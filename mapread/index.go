@@ -44,8 +44,8 @@ type TVDBRecord struct{ Series, ID int }
 
 // Placement is a TVDB episode an AniDB episode lands on, as an Index
 // answers it: its series resolved, never 0; ID its TVDB episode id, 0 when
-// the document does not hold it; and Default when it rests only on a
-// default, not on a stated placement.
+// the document does not hold it; Default when it rests only on a
+// default, not on a stated placement; and Share how much of it the episode is.
 type Placement struct {
 	TVDBEpisode
 	Share   Share
@@ -70,7 +70,7 @@ type AniDBEpisode struct {
 // Landing is an AniDB episode found on a TVDB or TMDB TV episode, a TVDB
 // record or a TMDB movie. Default marks a TVDB placement that rests only
 // on a default; OrderOnly one found through a record only a non-official
-// order places.
+// order places; and Share how much of the TVDB episode or movie it is.
 type Landing struct {
 	AniDBEpisode
 	Share     Share
@@ -147,8 +147,9 @@ type EntryEpisode struct {
 // Routes are what an entry reaches through its parts. TVDB is, per part,
 // the series its episodes land on in landing order, or its anime's TVDBID
 // when none of them lands, each once. Films are the works its AniDB
-// episodes are, ordered by each one's first episode in entry order, and
-// NoFilm counts its AniDB episodes that state no film.
+// episodes are, ordered by each one's first episode in entry order, those that
+// are only a part or a repeat of one too, and NoFilm counts its AniDB
+// episodes that state no film.
 type Routes struct {
 	TVDB   []int
 	Films  []FilmRoute

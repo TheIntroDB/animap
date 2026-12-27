@@ -4,10 +4,11 @@ Each section below is one change that needs an edit in your code, newest first. 
 
 ## Version 3 marks parts and repeats
 
-Several AniDB episodes can be one TheTVDB episode or one film: five short episodes shown in one broadcast, or a film AniDB lists in three parts. A version 3 file marks each of them `part`, and one that is a repeat of an episode `repeat`. `Placement` and `Landing` have the mark in `Share`, and `Episode` in `TMDBMoviesShare` for its films. On a version 2 file it is always empty. The lookups answer with a marked episode as with any other.
+Several AniDB episodes can be one TheTVDB episode or one film: five short episodes shown in one broadcast, or a film AniDB lists in three parts. A version 3 file marks each of them `part`, and one that is a repeat of an episode `repeat`. `Placement` and `Landing` have the mark in `Share`, and `Episode` in `TMDBMoviesShare` for its films. Version 2, TMDB TV and `tvdb_order_only` have no mark, so an empty one says nothing there. The lookups answer with a marked episode as with any other.
 
-1. Leave out an answer whose `Share` is `SharePart` where your program looks for the whole file of a TheTVDB episode or a film. Decide for yourself about `ShareRepeat`: it can be a complete file of the same content.
+1. Leave out a `Landing` or `Placement` whose `Share`, and for its films an `Episode` whose `TMDBMoviesShare`, is `SharePart` where your program looks for the whole file of a TheTVDB episode or a film. Decide for yourself about `ShareRepeat`: it can be a complete file of the same content.
 2. Write `Target`, `Run`, `Placement`, `Landing` and `Episode` literals with field names, since those types gained a field, for version 2 too.
+3. Do not write `share` in a target or `tmdb_movies_share` in a run of a version 2 file as a member of your own: `Decode` now refuses both names there.
 
 ## Version 3 targets keep their season and episode
 

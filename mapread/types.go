@@ -223,7 +223,8 @@ type Target struct {
 }
 
 // Share says how much of a TVDB episode or a movie an AniDB episode placed
-// on it is: "" for the whole, as every version 2 placement is.
+// on it is. On a version 3 TVDB placement or movie "" is the whole. Version
+// 2, TMDB TV and order-only records have no mark, so there "" says nothing.
 type Share string
 
 // The shares version 3 marks: one of several AniDB episodes that together

@@ -325,6 +325,20 @@ func TestShare(t *testing.T) {
 	if got, want := x.AtTMDBMovie(30), []Landing{special, film}; !reflect.DeepEqual(got, want) {
 		t.Errorf("AtTMDBMovie = %+v, want %+v", got, want)
 	}
+	// Each episode of a run has its mark.
+	doc, err = decodeEdit(t, good, [2]string{`"last":{"regular":1},"episodes":[` + ex3Run200, `"last":{"regular":3},"episodes":[{"kind":"regular","start":1,"end":3,"tmdb_movies":[38142],"tmdb_movies_share":"part"}`})
+	if err != nil {
+		t.Fatalf("Decode of a film in three parts = %v", err)
+	}
+	var parts []Landing
+	for n := range 3 {
+		l := landing(200, Regular, n+1, 0, false)
+		l.Share = SharePart
+		parts = append(parts, l)
+	}
+	if got := NewIndex(doc).AtTMDBMovie(38142); !reflect.DeepEqual(got, parts) {
+		t.Errorf("AtTMDBMovie of a film in three parts = %+v, want %+v", got, parts)
+	}
 	v2 := encodeSample(t)
 	for name, edit := range map[string][2]string{
 		"share":             {`"tvdb":[{"season":0,"episode":5}]`, `"tvdb":[{"season":0,"episode":5,"share":"part"}]`},
