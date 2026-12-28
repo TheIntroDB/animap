@@ -56,8 +56,9 @@ func FuzzDecode_canonical(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(v3)
-	f.Add(bytes.Replace(v3, []byte(`"tvdb":[{"episode_ids":[9003]}]`), []byte(`"tvdb":[{"season":1,"episode":3}]`), 1))
+	f.Add(bytes.Replace(v3, []byte(`"tvdb":[{"season":1,"episode":3,"episode_ids":[9003]}]`), []byte(`"tvdb":[{"season":1,"episode":3}]`), 1))
 	f.Add(bytes.Replace(v3, []byte(`"tvdb_order_only":[{"episode_ids":[9101]}],`), nil, 1))
+	f.Add(bytes.Replace(v3, []byte(`"episode_ids":[9003]}]`), []byte(`"episode_ids":[9003],"share":"part"}],"tmdb_movies":[30],"tmdb_movies_share":"repeat"`), 1))
 	f.Add(bytes.Replace(v3, []byte(`{"season":2,"episode":1,"episode_ids":[9003,9000]}`), []byte(`{"season":2,"episode":1,"episode_ids":[9000]},{"season":2,"episode":1,"episode_ids":[9003]}`), 1))
 	f.Add(bytes.Replace(v3, []byte(`"tmdb_tv_id":800,`), nil, 1))
 	f.Add([]byte(`{"version":3,"generated_at":"2026-12-07T08:00:00Z","sources":{},"attribution":{},"anime":[],"entries":[],"tvdb":[]}`))
@@ -65,6 +66,8 @@ func FuzzDecode_canonical(f *testing.F) {
 	f.Add([]byte(`{"version":2,"generated_at":"","sources":{},"attribution":{},"anime":[],"entries":[]}`))
 	f.Add([]byte(`{"version":2}`))
 	f.Add([]byte(`{"version":2,"anime":[{"anidb_id":1,"ANIDB_ID":2}]}`))
+	f.Add([]byte("{\"version\":000000000000000\x83"))
+	f.Add([]byte(`{"version":2,"future":{"a":{"b":1,"B":2}}}`))
 	f.Add([]byte(`null`))
 	f.Add([]byte(``))
 	f.Fuzz(func(t *testing.T, data []byte) {

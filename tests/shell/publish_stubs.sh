@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the whole of scripts/publish.sh against stubs of everything that
-# reaches the network or the clock: gh, curl, go, cosign, date and sleep,
+# reaches the network or the clock: gh, curl, go, date and sleep,
 # and a sha256sum that refuses to run, since verify checks and writes the
 # checksum file ($SHA256SUM is the real one).
 # Each stub logs its argv to $STUB_LOG and refuses an argv the script does
@@ -20,12 +20,12 @@ REPO_COPY="$WORK/repo"
 SHA256SUM=$(command -v sha256sum)
 STUB_LOG="$WORK/stub.log"
 STUB_DIR="$WORK/stub"
-export EXPORT_TOKEN PUBLIC_TOKEN SHA REPO_COPY SHA256SUM STUB_LOG STUB_DIR
+export EXPORT_TOKEN PUBLIC_TOKEN SHA HASH REPO_COPY SHA256SUM STUB_LOG STUB_DIR
 
 # setup_publish copies $ENTRYPOINT into a repository of its own, so a dry
 # run's ./animap.json lands there, and writes the stubs and the export.
 setup_publish() {
-  mkdir -p "$REPO_COPY/scripts" "$STUB_DIR/bin" "$STUB_DIR/export" "$STUB_DIR/tags"
+  mkdir -p "$REPO_COPY/scripts" "$STUB_DIR/bin" "$STUB_DIR/export" "$STUB_DIR/previous" "$STUB_DIR/tags"
   cp "$ENTRYPOINT" "$REPO_COPY/scripts/publish.sh"
   printf '{"version":2,"export":"fixture"}\n' >"$STUB_DIR/export/animap.json"
   (cd "$STUB_DIR/export" && "$SHA256SUM" animap.json >animap.json.sha256)
@@ -35,7 +35,7 @@ setup_publish() {
 }
 
 # The commands publish.sh runs that are neither stubbed nor shell builtins.
-WRAPPED="cat cp dirname git grep jq mkdir mktemp rm sed tr wc"
+WRAPPED="cat cp dirname git grep jq mkdir mktemp mv rm sed tr wc"
 
 # token_check [NAME]: the first lines of a stub or wrapper, which let the
 # token through only in NAME. It reads its own environment with builtins
@@ -73,8 +73,8 @@ write_wrappers() {
 }
 
 verdict() {
-  printf '{"content_hash":"%s","previous":"%s","changed":%s,%s"generated_at":"2026-10-20T08:30:00Z","revision":"rev-1","titles_dump":"2026-10-19","notice":"the notice","census":{"entries":21000,"entries_with_parts":13000,"rows_on_tvdb":7000,"episodes_on_tvdb":140000,"episodes_with_movies":2900,"anidb_episode_ids":290000}}\n' \
-    "$HASH" "$1" "$2" "${3:+\"stale\":$3,}" >"$STUB_DIR/verdict.json"
+  printf '{"content_hash":"%s","previous":"%s","changed":%s,%s"generated_at":"2026-10-20T08:30:00Z","revision":"rev-1","titles_dump":"2026-10-19","notice":"the notice","census":{"entries":21000,"entries_with_parts":13000,"rows_on_tvdb":7000,"episodes_on_tvdb":140000,"episodes_with_movies":2900,"anidb_episode_ids":290000,"tvdb_episode_ids":142000}}\n' \
+    "$HASH" "$1" "$2" "${3:+\"stale\":$3,}${4:+\"shrunk\":true,\"previous_census\":$4,}" >"$STUB_DIR/verdict.json"
 }
 
 write_stubs() {
@@ -97,6 +97,18 @@ case "$*" in
     [ "$token" = export ] && [ "$#" -eq 12 ] || exit 97
     cp "$STUB_DIR/export/animap.json" "$STUB_DIR/export/animap.json.sha256" "${11}"
     ;;
+  "api $public/releases/latest --jq .tag_name")
+    [ "$token" = public ] && [ -f "$STUB_DIR/latest-release" ] || {
+      echo 'gh: Not Found (HTTP 404)' >&2
+      exit 1
+    }
+    cat "$STUB_DIR/latest-release"
+    ;;
+  "release download v2026.10.20 --repo cplieger/animap --pattern animap.json --pattern animap.json.sha256 --dir "*)
+    [ "$token" = public ] && [ "$#" -eq 11 ] || exit 97
+    mkdir "${11}"
+    cp "$STUB_DIR"/previous/animap.json* "${11}"
+    ;;
   "api $public/git/ref/tags/"*" --jq .object.sha" | "api $public/releases/tags/"*" --jq .id")
     [ "$token" = public ] && [ "$#" -eq 4 ] || exit 97
     answer="$STUB_DIR/tags/$(basename "$2")-$4"
@@ -112,13 +124,13 @@ case "$*" in
     [ "$token" = public ] && [ "$#" -eq 6 ] || exit 97
     printf '{}\n'
     ;;
-  "release create "*" animap.json animap.json.sha256 animap.json.sigstore.json --repo cplieger/animap --title "*" --latest --verify-tag --notes-file "*)
-    [ "$token" = public ] && [ "$#" -eq 14 ] && [ "${10}" = "$3" ] || exit 97
-    cmp -s animap.json "$STUB_DIR/export/animap.json" && [ -s animap.json.sigstore.json ] || exit 96
+  "release create "*" animap.json animap.json.sha256 --repo cplieger/animap --title "*" --latest --verify-tag --notes-file "*)
+    [ "$token" = public ] && [ "$#" -eq 13 ] && [ "$9" = "$3" ] || exit 97
+    cmp -s animap.json "$STUB_DIR/export/animap.json" || exit 96
     "$SHA256SUM" animap.json | cmp -s - animap.json.sha256 || exit 96
     printf '%s\n' "$3" >"$STUB_DIR/created"
     cp animap.json.sha256 "$STUB_DIR/sidecar.created"
-    cp "${14}" "$STUB_DIR/notes.created"
+    cp "${13}" "$STUB_DIR/notes.created"
     ;;
   *)
     echo "stub gh: unexpected argv: $*" >&2
@@ -130,14 +142,7 @@ EOF
   cat >>"$STUB_DIR/bin/curl" <<'EOF'
 printf 'curl %s\n' "$*" >>"$STUB_LOG"
 latest=https://github.com/cplieger/animap/releases/latest/download/animap.json
-if [ "$#" -eq 15 ] && [ "$*" = "--proto =https --tlsv1.2 --connect-timeout 20 --max-time 120 --retry 3 -sSL -o ${12} -w %{http_code} $latest" ]; then
-  if [ -f "$STUB_DIR/previous.json" ]; then
-    cp "$STUB_DIR/previous.json" "${12}"
-    printf 200
-  else
-    printf 404
-  fi
-elif [ "$*" = "-sI -o /dev/null -w %{redirect_url} --connect-timeout 10 --max-time 20 $latest" ]; then
+if [ "$*" = "-sI -o /dev/null -w %{redirect_url} --connect-timeout 10 --max-time 20 $latest" ]; then
   printf 'https://github.com/cplieger/animap/releases/download/%s/animap.json' "$(cat "$STUB_DIR/created" 2>/dev/null)"
 else
   echo "stub curl: unexpected argv: $*" >&2
@@ -149,21 +154,21 @@ EOF
 printf 'go %s\n' "$*" >>"$STUB_LOG"
 [ "$PWD" = "$REPO_COPY" ] || exit 97
 # verify -in DIR/animap.json -sidecar DIR/animap.json.sha256 -previous FILE
-# -write-sidecar FILE, then -accept-shrink and -accept-stale when given.
+# -write-sidecar FILE, then -accept-shrink, -accept-stale and
+# -approved-sha256 $HASH when given.
 unexpected() {
   echo "stub go: unexpected argv: $*" >&2
   exit 99
 }
 [ "$(printf '%s ' "$1" "$2" "$3" "$4" "$6" "$8" "${10}")" = "run ./cmd/animap verify -in -sidecar -previous -write-sidecar " ] || unexpected "$@"
 case "$5" in */animap.json) ;; *) unexpected "$@" ;; esac
-case "$9" in */previous.json) ;; *) unexpected "$@" ;; esac
+case "$9" in */previous/animap.json) ;; *) unexpected "$@" ;; esac
 case "${11}" in */animap.json.sha256) ;; *) unexpected "$@" ;; esac
 [ "$7" = "$5.sha256" ] && [ "${11}" != "$7" ] || exit 97
-case "${*:12}" in
-  '' | -accept-shrink | -accept-stale | '-accept-shrink -accept-stale') ;;
-  *) unexpected "$@" ;;
-esac
-if [ ! -f "$5" ] || [ ! -f "$7" ]; then
+rest=" ${*:12}"
+rest=${rest#" -accept-shrink"} rest=${rest#" -accept-stale"} rest=${rest#" -approved-sha256 $HASH"}
+[ -z "${rest# }" ] || unexpected "$@"
+if [ ! -f "$5" ] || [ ! -f "$7" ] || [ ! -f "$9" ] || [ ! -f "$9.sha256" ]; then
   echo "verify: open: no such file or directory" >&2
   exit 1
 fi
@@ -182,12 +187,6 @@ EOF
 printf 'sha256sum %s\n' "$*" >>"$STUB_LOG"
 echo "stub sha256sum: publish.sh leaves the checksum file to verify" >&2
 exit 99
-EOF
-  token_check >"$STUB_DIR/bin/cosign"
-  cat >>"$STUB_DIR/bin/cosign" <<'EOF'
-printf 'cosign %s\n' "$*" >>"$STUB_LOG"
-[ "$*" = "sign-blob --yes animap.json --bundle animap.json.sigstore.json" ] || exit 99
-printf '{"bundle":true}\n' >animap.json.sigstore.json
 EOF
   token_check >"$STUB_DIR/bin/date"
   cat >>"$STUB_DIR/bin/date" <<'EOF'
@@ -213,7 +212,7 @@ EOF
 # repository with only the given options set and the given arguments, under
 # $PUBLISH_SHELL (bash by default), setting _rc, _out, _err and _log. Each
 # run starts from the default answers: the latest export is
-# export-2026-10-20, there is no previous release and no tag today, and
+# export-2026-10-20, there is a latest release and no tag today, and
 # verify finds a changed export after an earlier-shape release. verify
 # copies the sidecar it is given to $STUB_DIR/sidecar.given and the one it
 # writes to sidecar.written, and gh release create the released one to
@@ -229,12 +228,15 @@ publish() {
   done
   printf 'export-2026-10-20\n' >"$STUB_DIR/latest-export"
   printf '2026.10.21\n' >"$STUB_DIR/day"
-  rm -f "$STUB_DIR/leaked" "$STUB_DIR/created" "$STUB_DIR/notes.created" "$STUB_DIR/sidecar."* "$STUB_DIR/previous.json" "$STUB_DIR"/tags/* "$REPO_COPY/animap.json"
+  rm -f "$STUB_DIR/leaked" "$STUB_DIR/created" "$STUB_DIR/notes.created" "$STUB_DIR/sidecar."* "$STUB_DIR"/tags/* "$REPO_COPY/animap.json"
+  printf 'v2026.10.20\n' >"$STUB_DIR/latest-release"
+  printf '{"version":2}\n' >"$STUB_DIR/previous/animap.json"
+  (cd "$STUB_DIR/previous" && "$SHA256SUM" animap.json >animap.json.sha256)
   verdict earlier-shape true
   [ -z "${BEFORE_PUBLISH:-}" ] || "$BEFORE_PUBLISH"
   : >"$STUB_LOG"
   _rc=0
-  (cd "$REPO_COPY" && env -u DRY_RUN -u ACCEPT_STALE -u STALE_REASON -u ACCEPT_SHRINK -u EXPORT_TAG -u GITHUB_SHA \
+  (cd "$REPO_COPY" && env -u DRY_RUN -u ACCEPT_STALE -u REASON -u ACCEPT_SHRINK -u EXPORT_TAG -u GITHUB_SHA -u APPROVED_SHA256 \
     -u ANIMAP_EXPORT_TOKEN -u GH_TOKEN -u GITHUB_TOKEN -u GITHUB_REPOSITORY \
     "${assign[@]}" "${PUBLISH_SHELL:-bash}" scripts/publish.sh "$@") >"$WORK/out" 2>"$WORK/err" || _rc=$?
   _out=$(cat "$WORK/out")

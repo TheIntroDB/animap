@@ -11,13 +11,14 @@ on:
       - cmd/**
       - internal/**
       - scripts/publish.sh
+      - scripts/reports.sh
       - .github/workflows/publish.yaml
   schedule:
     - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
       accept_shrink:
-        description: Publish even when a population fell below 90% of the latest release, unless it fell to 0
+        description: Publish even when a population fell below 90% of the latest release, unless it fell to 0 (needs a reason)
         type: boolean
         default: false
       accept_stale:
@@ -25,7 +26,11 @@ on:
         type: boolean
         default: false
       reason:
-        description: Why the freshness bounds are overridden, written to the release notes
+        description: Why a check is overridden, written to the release notes
+        type: string
+        default: ""
+      approved_sha256:
+        description: The sha256, in lower-case hex, of the one export allowed to change the format's version
         type: string
         default: ""
       export_tag:
@@ -33,7 +38,7 @@ on:
         type: string
         default: ""
       dry_run:
-        description: Verify and write the notes, but sign and release nothing
+        description: Verify and write the notes, but release nothing
         type: boolean
         default: false
 
@@ -43,29 +48,23 @@ concurrency:
   group: publish
   cancel-in-progress: false
 
-env:
-  # renovate: datasource=github-releases depName=sigstore/cosign
-  COSIGN_VERSION: v3.1.7
-
 jobs:
   publish:
-    # A dispatch can name any branch or tag, and the job signs and releases with that ref's files.
+    # A dispatch can name any branch or tag, and the job releases with that ref's files.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: write # gh release create
-      id-token: write # keyless cosign signature
       actions: write # keepalive below
     steps:
       - name: Check the dispatch inputs
         env:
-          ACCEPT_STALE: ${{ inputs.accept_stale == true }}
-          STALE_REASON: ${{ inputs.reason }}
+          OVERRIDE: ${{ inputs.accept_shrink == true || inputs.accept_stale == true }}
+          REASON: ${{ inputs.reason }}
         run: |
-          printf 'accept_stale: %s\nreason: %s\n' "$ACCEPT_STALE" "$STALE_REASON"
-          if [ "$ACCEPT_STALE" = true ] && [ -z "$(printf '%s' "$STALE_REASON" | tr -d '[:space:]')" ]; then
-            echo "::error::accept_stale needs a reason"
+          if [ "$OVERRIDE" = true ] && [ -z "$(printf '%s' "$REASON" | tr -d '[:space:]')" ]; then
+            echo "::error::accept_shrink and accept_stale need a reason"
             exit 1
           fi
       # GitHub disables a public repository's scheduled workflows after 60 days
@@ -83,9 +82,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: ${{ env.COSIGN_VERSION }}
       - name: Download the export
         env:
           ANIMAP_EXPORT_TOKEN: ${{ secrets.ANIMAP_EXPORT_TOKEN }}
@@ -96,6 +92,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ACCEPT_SHRINK: ${{ inputs.accept_shrink == true }}
           ACCEPT_STALE: ${{ inputs.accept_stale == true }}
-          STALE_REASON: ${{ inputs.reason }}
+          REASON: ${{ inputs.reason }}
+          APPROVED_SHA256: ${{ inputs.approved_sha256 }}
           DRY_RUN: ${{ inputs.dry_run == true && '1' || '0' }}
         run: bash scripts/publish.sh release "$RUNNER_TEMP/export"
+
+  # Answers the reports of wrong matches the export has checked. A job of its
+  # own, so what may write issues cannot release.
+  reports:
+    needs: publish
+    if: inputs.dry_run != true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # the latest release
+      issues: write # the comment, and closing the issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Answer the reports
+        env:
+          ANIMAP_EXPORT_TOKEN: ${{ secrets.ANIMAP_EXPORT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/reports.sh
