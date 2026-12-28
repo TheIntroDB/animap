@@ -4,61 +4,72 @@ This is a fork of [cplieger/animap](https://github.com/cplieger/animap) that
 TheIntroDB uses as the data source for anime ID resolution. The mapping itself
 is upstream's work; this fork adds no data of its own and changes none.
 
-Two things are kept in step with upstream:
+## What is kept in step, and how
 
-- **The code on `main`** — merged from `upstream/main`, never rebased, so this
-  fork stays a superset of upstream and every upstream commit is still there
-  under its own authorship.
-- **The published data release** — the newest upstream release is re-created
-  here with byte-identical files, because the reader
-  (`github.com/cplieger/animap/mapread`) refuses a release that a workflow did
-  not create in the repository it is pointed at. The files are downloaded from
-  upstream, checked against the `.sha256` sidecar and the release record's
-  digest, and then uploaded by this repository's workflow, so the provenance
-  check passes against this fork.
+**The published data release — by a workflow in this repository.**
+`.github/workflows/sync-upstream.yml` runs daily and mirrors every upstream
+release newer than the newest one here: it downloads upstream's assets, checks
+them against the `animap.json.sha256` sidecar *and* the sha256 digest GitHub
+recorded for the asset, and re-creates the release under the same tag with the
+same bytes. The reason for re-creating rather than linking is `mapread`: the
+reader refuses a release that a workflow did not create in the repository it is
+pointed at, so a consumer cannot fetch upstream's asset URL directly. Walking
+the list newest-first and stopping at the first tag already mirrored here means a
+skipped or failed run is repaired by the next one instead of losing that release
+for good.
 
-Only the newest release is mirrored. Older ones are never deleted, and a
-release already mirrored here is never rewritten.
+**The code on `main` — by `.github/scripts/sync-code.sh`, run from outside this
+repository.** It merges `upstream/main` into `main` and pushes, never rebasing,
+so every upstream commit stays here under its own authorship and `git log` in
+this fork is a superset of upstream's.
+
+It runs outside Actions for a reason that cannot be worked around: a
+`GITHUB_TOKEN` may not create or update anything under `.github/workflows/`
+("refusing to allow a GitHub App to create or update workflow ... without
+`workflows` permission"), and upstream edits its own workflows regularly, so a
+merge-and-push inside a workflow fails exactly on the pushes that matter. Deploy
+keys are disabled on this repository, so the choice is a token with `workflow`
+scope — held outside this repository — or no automated code sync at all. The
+release job is a separate workflow step with no dependency on the code: a
+lagging `main` cannot stop a release from being mirrored.
+
+The two arrangements are deliberately independent. Releases are what consumers
+read; the code is what makes this repository a legible fork of upstream.
+
+## The diff against upstream
+
+Three additions and nothing else:
+
+- `.github/workflows/sync-upstream.yml` and `.github/workflows/workflow-audit.yml`
+- `.github/scripts/sync-code.sh`
+- this file
+
+Upstream's own files are never edited, `NOTICE` included. That is what makes the
+merge in `sync-code.sh` clean: our paths and upstream's do not overlap, so a
+merge has no text to conflict on. An earlier revision of this fork rewrote two
+lines of `NOTICE` to name itself; upstream regenerates `NOTICE` on dependency
+bumps, so that edit produced a conflict on every such bump, and it existed only
+to satisfy an upstream check that cannot pass here (below). Provenance is stated
+in this file and appended to every mirrored release instead.
+
+## Upstream's CI cannot pass here
+
+Upstream's `ci.yaml` and `notice-audit` refuse any repository that is not
+cplieger/animap: the audit regenerates `NOTICE` from the repository it runs in
+and rejects the result, and a policy job checks the owner name. No edit makes
+them pass, so both are disabled as repository settings —
+`gh workflow disable ci.yaml -R TheIntroDB/animap` — and `workflow-audit.yml`
+gates the workflows this fork actually owns (actionlint, plus zizmor with
+`--no-online-audits`).
 
 ## Licence and attribution
 
 Nothing in this fork relaxes upstream's terms. `LICENSE`, `LICENSE-DATA`,
-`THIRD_PARTY_NOTICES.md` and every word of `NOTICE` are upstream's and are
-edited nowhere. Two lines of `NOTICE` are the fork's, because upstream's own
-CI generates that file from the repository it runs in and refuses anything
-else: line 3 names this fork's URL rather than upstream's, and the licence
-paragraph opens with one sentence saying where it was mirrored from. The
-copyright line above them is untouched (`Copyright <year> cplieger`), so the
-attribution is upstream's and the extra sentence only adds a pointer to it.
-`mapread/NOTICE` is a byte-identical copy, as upstream's audit requires of a
-nested module. The mapping is ODbL 1.0 with its contents under DbCL 1.0; the
-ids it carries belong to their own databases under their own terms, as
-`NOTICE` sets out. The release notes mirrored from upstream carry that notice
-forward verbatim, with a line naming the upstream release they came from.
+`THIRD_PARTY_NOTICES.md`, `NOTICE` and `mapread/NOTICE` are upstream's, byte for
+byte, and are edited nowhere. The mapping is ODbL 1.0 with its contents under
+DbCL 1.0; the ids it carries belong to their own databases under their own
+terms, as `NOTICE` sets out. Every mirrored release carries upstream's release
+notes verbatim, which include that notice, followed by one line saying which
+upstream release it came from and that the files are byte-identical.
 
 Anything that consumes this fork must keep the notice with the data.
-
-## The checks in this fork
-
-Upstream's `ci.yaml` is **disabled here** (Settings → Actions → CI → Disable, a repo
-setting rather than an edit, because the file says `DO NOT EDIT` and is re-synced).
-Its `repo` job refuses any owner but `cplieger` and `escarcelle` — literally
-`GITHUB_REPOSITORY names 'TheIntroDB', which is not one of the known owners` — so it can
-never pass in a fork, and a permanently red check on the mirror is worse than no check.
-Nothing else in that file assessed this fork: the jobs after it validate upstream's own
-Go, shell and Markdown, which the merge keeps as upstream wrote it.
-
-What is left, in `workflow-audit.yml`, is the part that does assess us: actionlint and
-zizmor over the workflow files, the two tools that caught the unpinned `uses:`, the
-persisted checkout token and the single-quoted backticks in the sync workflow. Their
-versions are pinned in the file, and the release-asset verification (sha256 sidecar plus
-the digest GitHub records) inside the sync workflow is the real integrity check for the
-data.
-
-## If the sync goes red
-
-A merge conflict means upstream changed a file this fork also touches. Nothing
-is lost: the next run retries, and the fix is to merge upstream by hand and
-push. A release that is missing here while it exists upstream is the more
-urgent failure — the reader stays on the last release it holds, so the data
-goes stale rather than wrong.

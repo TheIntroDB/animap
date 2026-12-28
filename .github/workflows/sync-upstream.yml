@@ -1,13 +1,21 @@
-# Keeps this fork level with cplieger/animap: the code on main, and the
-# published data release. See FORK.md for why the release has to be re-created
-# here rather than linked.
+# Mirrors cplieger/animap's published releases into this repository. See FORK.md
+# for why the release has to be re-created here rather than linked.
 #
 # The release is what matters. `mapread` verifies that the release it is pointed
-# at was created by `github-actions[bot]` in that same repository, with an
-# `animap.json` and sidecar that account uploaded, so a consumer cannot simply
-# fetch upstream's asset URL: it must be a release of the repository it reads.
+# at was created by a workflow in that same repository, with an `animap.json`
+# and sidecar that workflow uploaded, so a consumer cannot simply fetch
+# upstream's asset URL: it must be a release of the repository it reads.
 # Re-uploading here under the same tag, from the same verified bytes, is what
 # makes TheIntroDB/animap a drop-in source.
+#
+# This workflow deliberately does NOT touch the code on main. A push that
+# changes anything under .github/workflows/ is refused for a GITHUB_TOKEN
+# ("refusing to allow a GitHub App to create or update workflow ... without
+# `workflows` permission"), and upstream changes its own workflows regularly, so
+# a merge-and-push here fails exactly when it is most needed. The code on main is
+# kept level with upstream by .github/scripts/sync-code.sh, run from outside this
+# repository, and this job is then independent of it: a lagging main cannot stop
+# a release from being mirrored.
 name: Sync upstream
 
 on:
@@ -25,9 +33,9 @@ env:
   UPSTREAM: cplieger/animap
 
 jobs:
-  sync:
+  releases:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
       actions: write
@@ -44,87 +52,98 @@ jobs:
       # flags a tag or branch reference here (unpinned-uses) and fails the build.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           # The job pushes with gh's credential helper (setup-git below) rather than
           # leaving a token in .git/config, which the workflow audit flags as
           # artipacked.
           persist-credentials: false
 
-      - name: Merge upstream into main
+      - name: Mirror every release newer than the newest one here
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh auth setup-git
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add upstream "https://github.com/${UPSTREAM}.git" 2>/dev/null || true
-          git fetch --no-tags upstream main
-          # Tags come along too: the release below is created against the
-          # upstream tag, so the tag has to exist in this repository.
-          git fetch upstream "+refs/tags/*:refs/tags/*" || true
 
-          head=$(git rev-parse upstream/main)
-          if git merge-base --is-ancestor "$head" HEAD; then
-            echo "main already contains upstream/main at ${head}"
-          else
-            git merge --no-edit -m "chore(sync): merge upstream ${UPSTREAM}@${head:0:7}" upstream/main
-            git push origin HEAD:main
-          fi
+          # Newest first. Mirroring walks down the list and stops at the first tag
+          # already published here, so a run that was skipped or failed is repaired
+          # by the next one instead of that release being lost for good. Releases
+          # that predate the newest mirrored one are not backfilled: the newest is
+          # what a reader pins, and upstream's history stays upstream's.
+          mapfile -t tags < <(gh release list --repo "$UPSTREAM" --limit 60 \
+            --json tagName,publishedAt \
+            --jq 'sort_by(.publishedAt) | reverse | .[].tagName')
+          test "${#tags[@]}" -gt 0
 
-          # Only tags that do not already exist are new, and they point at
-          # commits that are now ancestors of main.
-          git push origin "refs/tags/*:refs/tags/*" 2>/dev/null || echo "no new tags to push"
-
-      - name: Mirror the newest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag=$(gh release view --repo "$UPSTREAM" --json tagName --jq .tagName)
-          : "${tag:?could not read the upstream tag}"
-
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "${tag} is already mirrored here; nothing to do"
+          pending=()
+          for tag in "${tags[@]}"; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "${tag} is already mirrored here; nothing older needs mirroring"
+              break
+            fi
+            pending+=("$tag")
+          done
+          if [ "${#pending[@]}" -eq 0 ]; then
+            echo "nothing to mirror"
             exit 0
           fi
+          echo "to mirror: ${pending[*]}"
+
+          # A release is created against a tag, so the tag has to exist here. Only
+          # the tags being mirrored are pushed, and a tag push does not touch a
+          # workflow file, so GITHUB_TOKEN may make it.
+          git remote add upstream "https://github.com/${UPSTREAM}.git" 2>/dev/null || true
+          git fetch --no-tags upstream "+refs/tags/*:refs/tags/*"
+          for ((i = ${#pending[@]} - 1; i >= 0; i--)); do
+            git push origin "refs/tags/${pending[$i]}:refs/tags/${pending[$i]}"
+          done
 
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
-          cd "$work"
-          gh release download "$tag" --repo "$UPSTREAM" --dir . --pattern 'animap.json*'
+          for ((i = ${#pending[@]} - 1; i >= 0; i--)); do
+            tag=${pending[$i]}
+            dir="${work}/${tag}"
+            mkdir -p "$dir"
+            cd "$dir"
 
-          # The sidecar is the file upstream publishes; the record's digest is
-          # what GitHub itself stored for the asset. Both must agree with the
-          # bytes, so neither a truncated download nor a swapped asset gets in.
-          sha256sum -c animap.json.sha256
-          sidecar=$(cut -d' ' -f1 animap.json.sha256)
-          record=$(gh api "repos/${UPSTREAM}/releases/tags/${tag}" \
-            --jq '.assets[] | select(.name == "animap.json") | .digest')
-          if [ "sha256:${sidecar}" != "$record" ]; then
-            echo "::error::downloaded animap.json (${sidecar}) is not the asset the release record names (${record})"
-            exit 1
-          fi
-          echo "verified ${tag}: sha256 ${sidecar}"
+            gh release download "$tag" --repo "$UPSTREAM" --dir . --pattern 'animap.json*'
 
-          # Upstream's notes carry the content hash, the revision and the
-          # licence notice. They are mirrored verbatim, and the line naming the
-          # upstream release is appended rather than woven in, so a reader can
-          # tell upstream's words from this fork's.
-          gh release view "$tag" --repo "$UPSTREAM" --json body --jq .body >notes.md
-          {
-            printf '\n---\n\n'
-            printf 'Mirrored from https://github.com/%s/releases/tag/%s into %s. ' "$UPSTREAM" "$tag" "$GITHUB_REPOSITORY"
-            printf "The files are byte-identical to that release, verified against its \`animap.json.sha256\` sidecar and the sha256 digest GitHub recorded for the asset.\n"
-          } >>notes.md
+            # The sidecar is the file upstream publishes; the record's digest is
+            # what GitHub itself stored for the asset. Both must agree with the
+            # bytes, so neither a truncated download nor a swapped asset gets in.
+            sha256sum -c animap.json.sha256
+            sidecar=$(cut -d' ' -f1 animap.json.sha256)
+            record=$(gh api "repos/${UPSTREAM}/releases/tags/${tag}" \
+              --jq '.assets[] | select(.name == "animap.json") | .digest')
+            if [ "sha256:${sidecar}" != "$record" ]; then
+              echo "::error::downloaded animap.json (${sidecar}) is not the asset the release record names (${record})"
+              exit 1
+            fi
+            echo "verified ${tag}: sha256 ${sidecar}"
 
-          gh release create "$tag" \
-            animap.json animap.json.sha256 animap.json.sigstore.json \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$tag" \
-            --latest \
-            --verify-tag \
-            --notes-file notes.md
+            # Upstream's notes carry the content hash, the revision and the
+            # licence notice. They are mirrored verbatim, and the line naming the
+            # upstream release is appended rather than woven in, so a reader can
+            # tell upstream's words from this fork's.
+            gh release view "$tag" --repo "$UPSTREAM" --json body --jq .body >notes.md
+            {
+              printf '\n---\n\n'
+              printf 'Mirrored from https://github.com/%s/releases/tag/%s into %s. ' "$UPSTREAM" "$tag" "$GITHUB_REPOSITORY"
+              printf "The files are byte-identical to that release, verified against its \`animap.json.sha256\` sidecar and the sha256 digest GitHub recorded for the asset.\n"
+            } >>notes.md
+
+            gh release create "$tag" \
+              animap.json animap.json.sha256 animap.json.sigstore.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$tag" \
+              --verify-tag \
+              --notes-file notes.md
+            cd "$work"
+          done
+
+          # --latest is set once, on the newest tag, so a backfill of several
+          # releases cannot leave an older one marked latest.
+          gh release edit "${pending[0]}" --repo "$GITHUB_REPOSITORY" --latest
 
       - name: Confirm the release the reader will see
         env:
