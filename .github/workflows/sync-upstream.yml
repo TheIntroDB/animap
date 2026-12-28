@@ -150,7 +150,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          latest=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tagName)
-          upstream=$(gh api "repos/${UPSTREAM}/releases/latest" --jq .tagName)
+          # `.tag_name`, not `.tagName`: gh api prints the raw REST body, whose
+          # keys are snake_case, and `--jq .tagName` yields an empty string that
+          # makes the comparison below pass no matter what.
+          latest=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
+          upstream=$(gh api "repos/${UPSTREAM}/releases/latest" --jq .tag_name)
           echo "latest here: ${latest}; latest upstream: ${upstream}"
+          test -n "$latest"
           test "$latest" = "$upstream"
