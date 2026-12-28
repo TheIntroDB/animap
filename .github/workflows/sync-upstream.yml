@@ -22,6 +22,14 @@ on:
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
+    inputs:
+      probe:
+        # A token that can read this repository is easy to create by accident; one
+        # that may push a commit touching .github/workflows/ is the thing that makes
+        # the code job work. This proves the second, once, on demand.
+        description: "Prove SYNC_TOKEN may push a workflow-file change (creates and deletes a throwaway branch)"
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -194,6 +202,10 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w0)
           git config --local "http.https://github.com/.extraheader" "AUTHORIZATION: basic ${auth}"
           trap 'git config --local --unset-all "http.https://github.com/.extraheader" || true' EXIT
+          # The push belongs to TheIntroDB, not to whoever holds the token, so the
+          # merge commit is authored the way every other commit here is.
+          git config user.name Pasithea0
+          git config user.email Pasithea0@users.noreply.github.com
 
           git checkout --quiet main
           git remote add upstream "https://github.com/${UPSTREAM}.git" 2>/dev/null || true
@@ -212,3 +224,28 @@ jobs:
           git merge-base --is-ancestor "$target" HEAD
           git push origin HEAD:main
           echo "main is level with upstream at ${target}"
+
+      - name: Prove the token may push a workflow file
+        if: ${{ env.SYNC_TOKEN != '' && inputs.probe }}
+        env:
+          GH_TOKEN: ${{ env.SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w0)
+          git config --local "http.https://github.com/.extraheader" "AUTHORIZATION: basic ${auth}"
+          trap 'git config --local --unset-all "http.https://github.com/.extraheader" || true' EXIT
+          git config user.name Pasithea0
+          git config user.email Pasithea0@users.noreply.github.com
+
+          # A branch, never main: the probe's job is to find out whether the push is
+          # refused with "without `workflows` permission", and that answer is the same
+          # for a throwaway ref while leaving this repository's history untouched.
+          branch="sync-token-probe/${GITHUB_RUN_ID}"
+          git checkout --quiet -B "$branch"
+          printf '# probe %s\n' "$GITHUB_RUN_ID" >> .github/workflows/workflow-audit.yml
+          git commit --quiet -am "chore: prove SYNC_TOKEN may push a workflow file"
+          git push --quiet origin "refs/heads/${branch}:refs/heads/${branch}"
+          echo "SYNC_TOKEN may push a workflow file; deleting the probe branch"
+          git push --quiet origin --delete "$branch"
+          git checkout --quiet main
+          echo "probe passed: the code job can push" 
