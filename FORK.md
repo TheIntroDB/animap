@@ -18,23 +18,26 @@ the list newest-first and stopping at the first tag already mirrored here means 
 skipped or failed run is repaired by the next one instead of losing that release
 for good.
 
-**The code on `main` — by `.github/scripts/sync-code.sh`, run from outside this
-repository.** It merges `upstream/main` into `main` and pushes, never rebasing,
-so every upstream commit stays here under its own authorship and `git log` in
-this fork is a superset of upstream's.
+**The code on `main` — by the `code` job in the same workflow, when the
+repository has a `SYNC_TOKEN` secret; otherwise by `.github/scripts/sync-code.sh`
+run from outside.** Either way it merges `upstream/main` into `main` and pushes,
+never rebasing, so every upstream commit stays here under its own authorship and
+`git log` in this fork is a superset of upstream's.
 
-It runs outside Actions for a reason that cannot be worked around: a
-`GITHUB_TOKEN` may not create or update anything under `.github/workflows/`
-("refusing to allow a GitHub App to create or update workflow ... without
-`workflows` permission"), and upstream edits its own workflows regularly, so a
-merge-and-push inside a workflow fails exactly on the pushes that matter. Deploy
-keys are disabled on this repository, so the choice is a token with `workflow`
-scope — held outside this repository — or no automated code sync at all. The
-release job is a separate workflow step with no dependency on the code: a
-lagging `main` cannot stop a release from being mirrored.
+The token is the obstacle. A `GITHUB_TOKEN` may not create or update anything
+under `.github/workflows/` ("refusing to allow a GitHub App to create or update
+workflow ... without `workflows` permission"), and upstream edits its own
+workflows regularly, so a merge-and-push with the default token fails exactly on
+the pushes that matter. Deploy keys are disabled on this repository. The
+remaining credential is a token with `workflows` write, held either as the
+`SYNC_TOKEN` secret — a fine-grained PAT with **Contents: read and write** and
+**Workflows: read and write** on this repository — or outside this repository,
+where `sync-code.sh` uses it. Without that secret the `code` job posts a notice
+naming this file and leaves `main` alone; with it, the code follows upstream
+automatically.
 
-The two arrangements are deliberately independent. Releases are what consumers
-read; the code is what makes this repository a legible fork of upstream.
+The release job never depends on the code job. Releases are what consumers read;
+the code is what makes this repository a legible fork of upstream.
 
 ## The diff against upstream
 

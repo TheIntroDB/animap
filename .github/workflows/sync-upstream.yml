@@ -8,13 +8,13 @@
 # Re-uploading here under the same tag, from the same verified bytes, is what
 # makes TheIntroDB/animap a drop-in source.
 #
-# This workflow deliberately does NOT touch the code on main. A push that
-# changes anything under .github/workflows/ is refused for a GITHUB_TOKEN
+# This workflow does not touch the code on main unless the repository has a
+# SYNC_TOKEN secret (a token with `workflows` write — see the `code` job). A
+# GITHUB_TOKEN may not create or update anything under .github/workflows/
 # ("refusing to allow a GitHub App to create or update workflow ... without
-# `workflows` permission"), and upstream changes its own workflows regularly, so
-# a merge-and-push here fails exactly when it is most needed. The code on main is
-# kept level with upstream by .github/scripts/sync-code.sh, run from outside this
-# repository, and this job is then independent of it: a lagging main cannot stop
+# `workflows` permission"), and upstream edits its own workflows regularly, so a
+# merge-and-push with the default token fails exactly when upstream has moved
+# most. The release job never depends on the code job: a lagging main cannot stop
 # a release from being mirrored.
 name: Sync upstream
 
@@ -158,3 +158,57 @@ jobs:
           echo "latest here: ${latest}; latest upstream: ${upstream}"
           test -n "$latest"
           test "$latest" = "$upstream"
+
+  # Merges upstream/main into main and pushes. Skipped, with a notice, unless
+  # SYNC_TOKEN is set: a token with Contents and Workflows write on this
+  # repository. .github/scripts/sync-code.sh does the same merge from a host that
+  # holds such a token, for when this secret is not configured.
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      UPSTREAM: cplieger/animap
+      SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+    steps:
+      - name: Without a token, say so and leave main alone
+        if: ${{ env.SYNC_TOKEN == '' }}
+        run: |
+          echo "::notice title=Code sync needs SYNC_TOKEN::Releases were mirrored above; the code on main was not levelled. GITHUB_TOKEN cannot push a merge that changes .github/workflows/, which upstream does regularly. Set a secret SYNC_TOKEN with Contents and Workflows write on this repository, or run .github/scripts/sync-code.sh from a host that has one. See FORK.md."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: ${{ env.SYNC_TOKEN != '' }}
+        with:
+          fetch-depth: 0
+          # The push authenticates through an http header below, set and removed
+          # in one step, rather than a token left in .git/config (artipacked).
+          persist-credentials: false
+
+      - name: Merge upstream/main into main
+        if: ${{ env.SYNC_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ env.SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w0)
+          git config --local "http.https://github.com/.extraheader" "AUTHORIZATION: basic ${auth}"
+          trap 'git config --local --unset-all "http.https://github.com/.extraheader" || true' EXIT
+
+          git checkout --quiet main
+          git remote add upstream "https://github.com/${UPSTREAM}.git" 2>/dev/null || true
+          git fetch --quiet upstream main
+
+          target=$(git rev-parse upstream/main)
+          if git merge-base --is-ancestor "$target" HEAD; then
+            echo "main already contains upstream/main at ${target}"
+            exit 0
+          fi
+
+          # Never a rebase: upstream's commits stay under their own authorship, so
+          # this fork's history remains a superset of upstream's.
+          git merge --no-edit -m "chore(sync): merge upstream ${UPSTREAM}@$(git rev-parse --short "$target")" "$target"
+          # The merge is a claim; read it back before publishing it.
+          git merge-base --is-ancestor "$target" HEAD
+          git push origin HEAD:main
+          echo "main is level with upstream at ${target}"
