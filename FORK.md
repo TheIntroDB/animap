@@ -24,6 +24,18 @@ run from outside.** Either way it merges `upstream/main` into `main` and pushes,
 never rebasing, so every upstream commit stays here under its own authorship and
 `git log` in this fork is a superset of upstream's.
 
+**Not upstream's `publish.yaml` — disabled here.** That workflow builds and
+publishes a release from an export it downloads from `cplieger/animap-source`,
+a private repository, authenticated with upstream's `ANIMAP_EXPORT_TOKEN`
+secret. Neither the repository nor the secret is available to this fork, so
+every run ended at `set ANIMAP_EXPORT_TOKEN to a token that reads
+cplieger/animap-source releases` — and a daily failure mail that says nothing
+about this fork's data, which `sync-upstream.yml` keeps current by mirroring.
+It is disabled as a repository setting, like `ci.yaml` below:
+`gh workflow disable publish.yaml -R TheIntroDB/animap`. Mirroring, not
+building, is what this fork does with a release; the two must not both claim a
+`v*` tag.
+
 The token is the obstacle. A `GITHUB_TOKEN` may not create or update anything
 under `.github/workflows/` ("refusing to allow a GitHub App to create or update
 workflow ... without `workflows` permission"), and upstream edits its own
