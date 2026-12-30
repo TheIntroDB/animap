@@ -213,14 +213,22 @@ STUB_GO_FAILS="$mismatch" publish "${dry[@]}"
   || no "checksum mismatch" "rc=$_rc log=$_log err=$_err"
 
 # --- 6. the comparison with the latest release ---------------------------------
+# The workflow attests a file only where its dry run says it would release one.
 unchanged() { verdict comparable false; }
+previous_release() { verdict comparable true; }
+for case in "unchanged:" "previous_release:changed=true"; do
+  : >"$WORK/output"
+  BEFORE_PUBLISH=${case%%:*} publish "${dry[@]}" GITHUB_OUTPUT="$WORK/output"
+  [ "$_rc" -eq 0 ] && [ "$(cat "$WORK/output")" = "${case#*:}" ] \
+    && ok "a dry run of an export ${case%%:*} writes '${case#*:}' for the workflow" \
+    || no "dry run output, ${case%%:*}" "rc=$_rc output=$(cat "$WORK/output") err=$_err"
+done
 BEFORE_PUBLISH=unchanged publish "${dry[@]}"
 [ "$_rc" -eq 0 ] && [[ "$_out" == *"publish: content hash $HASH equals the latest release's, nothing to publish"* ]] \
   && ! logged '/git/ref/tags/' && [[ "$_out" != *"DRY RUN"* ]] \
   && ok "an export equal to the latest release publishes nothing and looks up no tag" \
   || no "unchanged" "rc=$_rc out=$_out log=$_log"
 
-previous_release() { verdict comparable true; }
 BEFORE_PUBLISH=previous_release publish "${dry[@]}"
 [ "$_rc" -eq 0 ] && [[ "$_out" != *"new shape"* ]] && [[ "$_out" == *"publish: DRY RUN"* ]] \
   && ok "a release after a comparable one does not announce the shape change" \
@@ -229,6 +237,26 @@ publish "${dry[@]}"
 [[ "$_out" == *"This release changes the file to a new shape of format version 2, described in [docs/schema.md](https://github.com/cplieger/animap/blob/main/docs/schema.md). Entries without an AniList id were removed by the change."* ]] \
   && ok "the first release after an earlier-shape one announces the shape change once" \
   || no "earlier-shape previous" "out=$_out"
+
+# changed_to writes verify's verdict on an export that changes the version to
+# TO, with PLACES episodes on TMDB TV.
+changed_to() {
+  verdict comparable true
+  jq --argjson to "$TO" --argjson places "$PLACES" '.version = $to | .version_changed = true | .census.episodes_on_tmdb_tv = $places' \
+    "$STUB_DIR/verdict.json" >"$WORK/changed.json" && mv "$WORK/changed.json" "$STUB_DIR/verdict.json"
+}
+TO=3 PLACES=140888
+BEFORE_PUBLISH=changed_to publish "${dry[@]}"
+[ "$_rc" -eq 0 ] && [[ "$_out" == *"This release changes the file to version 3 of the format, described in [docs/schema-3.md](https://github.com/cplieger/animap/blob/main/docs/schema-3.md)."* ]] \
+  && [[ "$_out" == *"TVDB episode ids: 142000. AniDB episodes on TMDB TV: 140888."* ]] \
+  && ok "the notes of the first version 3 release lead to that version's page and count the episodes on TMDB TV" \
+  || no "change to version 3" "rc=$_rc out=$_out err=$_err"
+TO=2 PLACES=0
+BEFORE_PUBLISH=changed_to publish "${dry[@]}"
+[ "$_rc" -eq 0 ] && [[ "$_out" == *"version 2 of the format, described in [docs/schema.md](https://github.com/cplieger/animap/blob/main/docs/schema.md)."* ]] \
+  && [[ "$_out" != *"TMDB TV"* ]] \
+  && ok "the notes of a way back lead to version 2's page and leave the count out" \
+  || no "change back to version 2" "rc=$_rc out=$_out err=$_err"
 
 for gone in animap.json animap.json.sha256; do
   lost() { rm "$STUB_DIR/previous/$gone"; }

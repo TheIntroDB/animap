@@ -21,6 +21,7 @@
 #     version of the format than the latest release
 #   DRY_RUN=1  stop before releasing; unset or empty is 0, and
 #     any value but 0 or 1 is read as 1
+#   GITHUB_OUTPUT  the file a dry run that would release adds changed=true to
 #   GITHUB_SHA  the commit to tag; a dry run defaults to HEAD
 set -euo pipefail
 
@@ -186,7 +187,7 @@ write_notes() {
     "revision: \(.revision)",
     "titles_dump: \(.titles_dump)",
     "",
-    "AniList entries: \(.census.entries). AniList entries with AniDB parts: \(.census.entries_with_parts). Anime on TVDB: \(.census.rows_on_tvdb). AniDB episodes on TVDB: \(.census.episodes_on_tvdb). AniDB episodes with a TMDB movie: \(.census.episodes_with_movies). AniDB episode ids: \(.census.anidb_episode_ids). TVDB episode ids: \(.census.tvdb_episode_ids).",
+    "AniList entries: \(.census.entries). AniList entries with AniDB parts: \(.census.entries_with_parts). Anime on TVDB: \(.census.rows_on_tvdb). AniDB episodes on TVDB: \(.census.episodes_on_tvdb). AniDB episodes with a TMDB movie: \(.census.episodes_with_movies). AniDB episode ids: \(.census.anidb_episode_ids). TVDB episode ids: \(.census.tvdb_episode_ids)." + (if (.census.episodes_on_tmdb_tv // 0) > 0 then " AniDB episodes on TMDB TV: \(.census.episodes_on_tmdb_tv)." else "" end),
     ""' "$1"
   # verify says what was out of bound only when an override let it pass. Its
   # shrunk stands for one count or more, so each count that fell is listed.
@@ -196,11 +197,15 @@ write_notes() {
   if [ -n "$wn_passed" ]; then
     printf 'Published with a check overridden: %s (%s)\n\n' "$REASON" "$wn_passed"
   fi
-  if [ "$(jq -r .previous "$1")" = earlier-shape ]; then
-    printf 'This release changes the file to a new shape of format version 2, described in [docs/schema.md](https://github.com/%s/blob/main/docs/schema.md). Entries without an AniList id were removed by the change.\n\n' "$REPO"
-  fi
   if [ "$(jq -r '.version_changed // false' "$1")" = true ]; then
-    printf 'This release changes the file to version %s of the format, described in [docs/schema.md](https://github.com/%s/blob/main/docs/schema.md). A program that reads the file needs a reader that knows this version.\n\n' "$(jq -r .version "$1")" "$REPO"
+    wn_version=$(jq -r .version "$1")
+    wn_page=docs/schema.md
+    if [ "$wn_version" != 2 ]; then
+      wn_page=docs/schema-${wn_version}.md
+    fi
+    printf 'This release changes the file to version %s of the format, described in [%s](https://github.com/%s/blob/main/%s). A program that reads the file needs a reader that knows this version.\n\n' "$wn_version" "$wn_page" "$REPO" "$wn_page"
+  elif [ "$(jq -r .previous "$1")" = earlier-shape ]; then
+    printf 'This release changes the file to a new shape of format version 2, described in [docs/schema.md](https://github.com/%s/blob/main/docs/schema.md). Entries without an AniList id were removed by the change.\n\n' "$REPO"
   fi
   jq -r '.notice, ""' "$1"
   cat <<EOF
@@ -208,6 +213,8 @@ Verify the download:
 
 \`\`\`sh
 sha256sum -c animap.json.sha256
+gh attestation verify animap.json --repo ${REPO} \\
+  --signer-workflow ${REPO}/.github/workflows/publish.yaml --source-ref refs/heads/main
 \`\`\`
 EOF
 }
@@ -280,6 +287,7 @@ release() {
   check_tag "$TAG"
   write_notes "$WORK/stats.json" >"$WORK/notes.md"
   if [ "$DRY_RUN" = 1 ]; then
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "changed=true" >>"$GITHUB_OUTPUT"
     echo "publish: DRY RUN, would release ${TAG} at ${SHA}; artifact at ./animap.json; the notes:"
     cat "$WORK/notes.md"
     exit 0

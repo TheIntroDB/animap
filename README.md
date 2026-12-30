@@ -58,11 +58,15 @@ jq '.entries[] | select(.anilist_id == 1)' animap.json
 
 Read `version` first. It changes only when the format breaks.
 
-Each release also carries `animap.json.sha256`. To check a download:
+Each release also carries `animap.json.sha256`, and GitHub holds an [attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) that this repository's publish workflow checked and published `animap.json`. To check a download:
 
 ```sh
 sha256sum -c animap.json.sha256
+gh attestation verify animap.json --repo cplieger/animap \
+  --signer-workflow cplieger/animap/.github/workflows/publish.yaml --source-ref refs/heads/main
 ```
+
+The first command finds a damaged download. The second needs the [GitHub CLI](https://cli.github.com/), signed in, and proves that this workflow checked the file on `main`. Releases up to v2026.12.28 have no attestation. They carry a [cosign](https://docs.sigstore.dev/) signature, `animap.json.sigstore.json`.
 
 To run the publish checks on a file yourself, run this with Go from the repository root:
 
@@ -74,7 +78,7 @@ It checks the file against its `.sha256`, prints the content hash and the counts
 
 ## API
 
-The format is described in [docs/schema.md](docs/schema.md), with a JSON Schema in [docs/animap.schema.json](docs/animap.schema.json). The Go module [mapread](mapread/README.md) reads it and answers the lookups.
+The format is described in [docs/schema.md](docs/schema.md), with a JSON Schema in [docs/animap.schema.json](docs/animap.schema.json). That page is for version 2 of the format, and [docs/schema-3.md](docs/schema-3.md) is for version 3. The first member of the file, `version`, says which one it has. The Go module [mapread](mapread/README.md) reads it and answers the lookups.
 
 - Top level: `version`, `generated_at`, `sources`, `attribution`, `anime` and `entries`.
 - Anime rows: `anidb_id`, `type`, `tvdb_id`, `mal_ids`, `last`, `episodes_listed` and `episodes`, the runs.
@@ -85,7 +89,7 @@ A run with `"tvdb": []` lands nowhere on TheTVDB, and a run with no `tvdb` state
 
 ## How often it changes
 
-The mapping database builds a new file once a week. A workflow here runs every day at 12:00 UTC, reads the newest build, and publishes it only when a hash of its version, attribution and tables differs from the latest release. Release tags are dates, such as `v2026.10.05`, with the time added for a second release that day. Each release's notes carry the build's `revision` and AniDB title list date, and the seven counts below.
+The mapping database builds a new file once a week. A workflow here runs every day at 12:00 UTC, reads the newest build, and publishes it only when a hash of its version, attribution and tables differs from the latest release. Release tags are dates, such as `v2026.10.05`, with the time added for a second release that day. Each release's notes carry the build's `revision` and AniDB title list date, and the counts below that the file's version states.
 
 To skip an unchanged download, compare the release tag `https://github.com/cplieger/animap/releases/latest` redirects to with the one you hold, or send your last `ETag` as `If-None-Match`.
 
@@ -95,7 +99,7 @@ A run stops before publishing when one of these checks fails, and the previous r
 - The latest release cannot be read or does not match its `.sha256` file.
 - The file is dated in the future, or its AniDB title list more than a day ahead.
 - The file was built more than 8 days ago, or its AniDB title list is more than 22 days old. The maintainer can accept an old file on a manual run, and the release notes then say so and why.
-- Any of seven counts falls below 90% of the latest release, unless the maintainer accepts the drop on a manual run, and the release notes then say so and why. The seven are AniList entries, AniList entries with parts, anime on TheTVDB, AniDB episodes on TheTVDB, AniDB episodes with a TMDB movie, AniDB episode ids and TheTVDB episode ids. No manual run lets a count the latest release held fall to 0, or lets a count miss its fixed floor when there is no latest release of this shape.
+- Any of eight counts falls below 90% of the latest release, unless the maintainer accepts the drop on a manual run, and the release notes then say so and why. The eight are AniList entries, AniList entries with parts, anime on TheTVDB, AniDB episodes on TheTVDB, AniDB episodes with a TMDB movie, AniDB episode ids, TheTVDB episode ids and, from format version 3 on, AniDB episodes on TMDB TV. No manual run lets a count the latest release held fall to 0, or lets a count miss its fixed floor when the latest release does not state it. A count that the file's version cannot state is left out.
 
 ## Data sources and licence
 
@@ -112,6 +116,7 @@ TVDB data is provided by [TheTVDB](https://thetvdb.com), which gives the series 
 ## Documentation
 
 - [The animap.json schema](docs/schema.md) lists every field and how to read an episode's placement.
+- [Version 3 of the schema](docs/schema-3.md) says what version 3 adds.
 - [mapread](mapread/README.md) is the Go module that reads, verifies and looks up the file.
 - [Data sources and licences](docs/sources.md) covers each source and its licence.
 

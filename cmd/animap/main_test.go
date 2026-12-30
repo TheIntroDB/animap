@@ -268,6 +268,13 @@ func TestVerifyChangesTheVersionOnlyWhenApproved(t *testing.T) {
 	two := write(t, doc)
 	slices.SortFunc(rows, func(a, b mapread.SeriesOrders) int { return a.Series - b.Series })
 	doc.Version, doc.TVDB = 3, slices.CompactFunc(rows, func(a, b mapread.SeriesOrders) bool { return a.Series == b.Series })
+	// Version 2 cannot state a place on TMDB TV, so the way back drops them all.
+	placed := &doc.Anime[slices.IndexFunc(doc.Anime, func(a mapread.Anime) bool { return len(a.Episodes) > 0 })]
+	ids := make([]int, placed.Episodes[0].End-placed.Episodes[0].Start+1)
+	for i := range ids {
+		ids[i] = 50001 + i
+	}
+	placed.TMDBTVID, placed.Episodes[0].TMDBTV = 800, &[]mapread.TMDBTarget{{Season: 1, Episode: 1, EpisodeIDs: ids}}
 	three := write(t, doc)
 	unknown := writeExport(t, []byte(`{"version":4}`))
 	earlier := writeExport(t, must(os.ReadFile(earlierFixture)))
@@ -294,6 +301,24 @@ func TestVerifyChangesTheVersionOnlyWhenApproved(t *testing.T) {
 	t.Run("the same version needs none", func(t *testing.T) {
 		if v, err := verify(t, "-in", three, "-previous", three); err != nil || v.VersionChanged || v.Version != 3 {
 			t.Errorf("verify = %+v, %v; want version 3 unchanged", v, err)
+		}
+	})
+	t.Run("version 3 alone has a floor for TMDB TV", func(t *testing.T) {
+		noFloors(t)
+		release.Floors.EpisodesOnTMDBTV = 1 << 20
+		if _, err := verify(t, "-in", two); err != nil {
+			t.Errorf("verify of version 2 = %v, want no floor for what it cannot state", err)
+		}
+		sum := sha256.Sum256(must(os.ReadFile(three)))
+		up := []string{"-in", three, "-previous", two, "-approved-sha256", hex.EncodeToString(sum[:])}
+		for name, args := range map[string][]string{"with no release": up[:2], "after version 2": up} {
+			if _, err := verify(t, args...); !errors.Is(err, mapread.ErrShrunk) {
+				t.Errorf("verify of version 3 %s = %v, want ErrShrunk", name, err)
+			}
+		}
+		release.Floors.EpisodesOnTMDBTV = len(ids)
+		if _, err := verify(t, up...); err != nil {
+			t.Errorf("verify of version 3 on its floor = %v", err)
 		}
 	})
 	for _, wrong := range []string{strings.Repeat("a", 64), "x"} {
